@@ -1,0 +1,222 @@
+.kvx-hidden { display: none !important; }
+.kvx-nosearch { display: none !important; }
+
+/* Chat appearance (best effort: Kick's markup uses utility classes). */
+.kvx-fs [data-kvx] .inline-flex,
+.kvx-fs [data-kvx] span[class*="leading-"] {
+  font-size: calc(var(--kvx-fs, 1) * .875rem) !important;
+  line-height: 1.4 !important;
+}
+.kvx-compact [data-kvx] {
+  padding-top: 0 !important;
+  padding-bottom: 0 !important;
+  margin-top: 0 !important;
+  margin-bottom: 0 !important;
+}
+.kvx-hl-streamer { box-shadow: inset 3px 0 0 #f85149; background: rgba(248, 81, 73, .10) !important; }
+.kvx-hl-mod      { box-shadow: inset 3px 0 0 #3fb950; background: rgba(63, 185, 80, .10) !important; }
+.kvx-hl-vip      { box-shadow: inset 3px 0 0 #f778ba; background: rgba(247, 120, 186, .10) !important; }
+.kvx-hl-sub      { box-shadow: inset 3px 0 0 #a371f7; background: rgba(163, 113, 247, .10) !important; }
+.kvx-hl-friend   { box-shadow: inset 3px 0 0 #2dd4bf; background: rgba(45, 212, 191, .12) !important; }
+.kvx-hl-new      { box-shadow: inset 3px 0 0 #53fc18; background: rgba(83, 252, 24, .08) !important; }
+.kvx-hl-keyword  { box-shadow: inset 3px 0 0 #58a6ff; background: rgba(88, 166, 255, .14) !important; }
+.kvx-hl-mention  { box-shadow: inset 3px 0 0 #ffc800; background: rgba(255, 200, 0, .18) !important; }
+
+.kvx-flash { outline: 2px solid #fff !important; outline-offset: -2px; }
+
+
+/* Messages Kick reports as deleted keep their row; we add the original text after Kick's label. */
+.kvx-deleted-row { box-shadow: inset 3px 0 0 #d97706; background: rgba(217, 119, 6, .08) !important; }
+[data-kvx-orig]::after {
+  content: "  \00b7  was: " attr(data-kvx-orig);
+  color: #f0b35b;
+  font-size: .92em;
+  font-style: italic;
+  word-break: break-word;
+}
+
+/* ---------- Chat emotes: cap emote-only size (1.12.21) ---------- */
+/* Why: Kick + 7TV render a message that is only emotes at ~4.3x font size
+   (wrapper width calc(var(--chatroom-font-size)*56/13), vs 28/13 inline).
+   Square emotes just look big; a non-square 7TV photo emote keeps its aspect
+   ratio, so a tall one becomes ~110px tall and a wide one ~70px wide, on its
+   own line like a giant sticker (the cat and the skull in the report).
+   Cap every chat emote, in the native list and in the combined-feed copy,
+   to normal inline size, keeping its aspect ratio. Badges are not in the
+   message-text span, so they are untouched; the combo badge and the
+   Twitch-feed emotes (already capped at 2em in .kvx-tw-emote) are out of
+   scope of these selectors. */
+#channel-chatroom [data-seventv-kick-emote-processed] img,
+#channel-chatroom img.chat-image,
+#channel-chatroom img.seventv-emote,
+#channel-chatroom .seventv-emote-container img,
+#channel-chatroom .seventv-kick-emote-render img,
+#channel-chatroom [data-emote-id] img,
+#kvx-feed .kvx-mrow-kick [data-seventv-kick-emote-processed] img,
+#kvx-feed .kvx-mrow-kick img.chat-image,
+#kvx-feed .kvx-mrow-kick img.seventv-emote,
+#kvx-feed .kvx-mrow-kick .seventv-emote-container img,
+#kvx-feed .kvx-mrow-kick .seventv-kick-emote-render img,
+#kvx-feed .kvx-mrow-kick [data-emote-id] img {
+  display: inline-block !important;
+  width: auto !important;
+  height: auto !important;
+  max-width: 4em !important;
+  max-height: 2em !important;
+  object-fit: contain !important;
+  vertical-align: middle !important;
+}
+#channel-chatroom .seventv-kick-emote-render,
+#channel-chatroom .seventv-emote-anchor,
+#channel-chatroom .seventv-emote-container,
+#channel-chatroom [data-emote-id],
+#channel-chatroom [class*="56/13"],
+#channel-chatroom [class*="28/13"],
+#kvx-feed .kvx-mrow-kick .seventv-kick-emote-render,
+#kvx-feed .kvx-mrow-kick .seventv-emote-anchor,
+#kvx-feed .kvx-mrow-kick .seventv-emote-container,
+#kvx-feed .kvx-mrow-kick [data-emote-id],
+#kvx-feed .kvx-mrow-kick [class*="56/13"],
+#kvx-feed .kvx-mrow-kick [class*="28/13"] {
+  width: auto !important;
+  max-width: 4em !important;
+  height: auto !important;
+  max-height: 2em !important;
+  vertical-align: middle !important;
+}
+
+/* ---------- Combined chat (1.12.9): one shared feed over Kick's native list ---------- */
+.kvx-native-under { visibility: hidden !important; pointer-events: none !important; }
+#kvx-feed { position: absolute; inset: 0; z-index: 2; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-width: thin; background: inherit; }
+#kvx-feed .kvx-feed-list { display: flex; flex-direction: column; justify-content: flex-end; min-height: 100%; padding: 4px 0; }
+#kvx-feed .kvx-mrow { flex: 0 0 auto; position: relative; contain: layout paint style; max-height: 11em; overflow: hidden; overflow-wrap: anywhere; word-break: break-word; }
+#kvx-feed .kvx-mrow.kvx-expanded { max-height: none; }
+#kvx-feed .kvx-mrow-kick span, #kvx-feed .kvx-mrow-kick button { overflow-wrap: anywhere; min-width: 0; }
+#kvx-feed .kvx-mrow-kick img { max-width: 100%; }
+#kvx-feed .kvx-feed-status { position: sticky; top: 0; z-index: 3; display: none; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 10px; font: 11px/1.35 system-ui, sans-serif; background: rgba(24, 24, 27, .94); color: #adadb8; }
+#kvx-feed .kvx-feed-status span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#kvx-feed .kvx-feed-status.kvx-fs-err { color: #ffb3a7; background: rgba(90, 24, 18, .94); }
+#kvx-feed .kvx-feed-status button { font: inherit; color: #fff; background: #772ce8; border: 0; border-radius: 4px; padding: 2px 8px; cursor: pointer; flex: 0 0 auto; }
+#kvx-feed-pill { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); z-index: 4; padding: 5px 12px; border: 0; border-radius: 14px; font: 600 12px system-ui, sans-serif; color: #fff; background: rgba(60, 60, 66, .96); box-shadow: 0 2px 8px rgba(0, 0, 0, .5); cursor: pointer; }
+#kvx-feed .kvx-mrow-twitch { padding: 4px 12px 4px 9px; line-height: 1.55; overflow-wrap: anywhere; border-left: 3px solid transparent; } /* (1.12.27) no purple edge or tint any more: a Twitch row looks like a Kick row, apart from the logo. The transparent border keeps the text aligned with Kick rows. */
+#kvx-feed .kvx-mrow-kick { border-left: 3px solid transparent; } /* same text alignment as Twitch rows; Kick rows stay otherwise clean */
+#kvx-feed .kvx-tw-bits { background: #9146ff; margin-left: 5px; }
+/* chat summary (1.12.29): pinned bar at the top of the combined feed — sticky under the status line, hides while the diagnostics panel is open */
+#kvx-feed .kvx-feed-summary { position: sticky; top: 24px; z-index: 3; display: block; padding: 6px 10px 7px; font: 12px/1.45 system-ui, sans-serif; color: #e4e4e7; background: rgba(24, 24, 27, .96); border-bottom: 1px solid #3a3a3d; } /* (1.12.36) two-row layout: a header row on top, the summary text full-width below. The label no longer sits in its own column, vertically centred against three lines of text, with the meta and buttons detached underneath */
+#kvx-feed .kvx-sum-head { display: flex; align-items: center; gap: 8px; margin-bottom: 3px; }
+#kvx-feed .kvx-sum-label { font-weight: 700; color: #adadb8; white-space: nowrap; }
+#kvx-feed .kvx-sum-text { display: block; }
+#kvx-feed .kvx-sum-meta { flex: 1 1 auto; min-width: 0; color: #8b8b93; font-size: 11px; }
+#kvx-feed .kvx-sum-detail { margin-top: 5px; padding-top: 5px; border-top: 1px solid #3a3a3d; max-height: 140px; overflow-y: auto; font-size: 11px; line-height: 1.5; } /* (1.12.37) expandable bar: the messages the summary was built from */
+#kvx-feed .kvx-sum-detail-head { color: #8b8b93; font-weight: 700; margin-bottom: 3px; }
+#kvx-feed .kvx-sum-detail-line { display: flex; gap: 8px; padding: 1px 0; }
+#kvx-feed .kvx-sum-detail-line span:first-child { flex: 1 1 auto; min-width: 0; }
+#kvx-feed .kvx-sum-detail-count { flex: 0 0 auto; color: #8b8b93; }
+#kvx-feed .kvx-sum-btn { flex: 0 0 auto; font: inherit; color: #fff; background: #3a3a3d; border: 0; border-radius: 4px; padding: 1px 7px; cursor: pointer; line-height: 1.5; }
+#kvx-feed .kvx-sum-btn:hover { background: #4a4a4e; }
+/* Twitch system rows (1.12.23): moderation + events, collapsed by default — click expands the detail line */
+#kvx-feed .kvx-mrow-sys { font-size: .92em; color: #c9c9d1; background: rgba(145, 70, 255, .05); cursor: pointer; }
+#kvx-feed .kvx-sys-kind { font: 700 .62em/1.5 system-ui, sans-serif; letter-spacing: .04em; text-transform: uppercase; color: #adadb8; background: #3a3a3d; border-radius: 3px; padding: 0 4px; margin-right: 5px; vertical-align: middle; }
+#kvx-feed .kvx-sys-more { opacity: .6; font-size: .85em; }
+#kvx-feed .kvx-sys-detail { display: none; padding: 2px 8px 2px 26px; font-size: .92em; color: #adadb8; overflow-wrap: anywhere; }
+#kvx-feed .kvx-mrow-sys.kvx-expanded .kvx-sys-detail { display: block; }
+#kvx-feed .kvx-mrow-sys.kvx-expanded .kvx-sys-more { display: none; }
+#kvx-feed .kvx-combo-row-emote { height: 1.3em; width: auto; max-width: 2.6em; vertical-align: -0.25em; margin-right: .3em; }
+/* a Twitch message deleted by a mod (CLEARMSG): dimmed, with a note — the row stays, like Kick deletions */
+#kvx-feed .kvx-tw-deleted .kvx-tw-body { opacity: .55; }
+#kvx-feed .kvx-tw-deleted-note { font-style: italic; opacity: .85; }
+/* colour-blind-safe mode (1.12.23): underlined names + high-contrast palette, so Twitch rows are recognisable without colour alone */
+#kvx-feed.kvx-cb .kvx-tw-name { text-decoration: underline; }
+#kvx-feed .kvx-tw-line { display: block; padding: 2px 8px; border-radius: 8px; }
+#kvx-feed .kvx-tw-body { display: inline; white-space: normal; }
+#kvx-feed .kvx-plat { display: inline-block; width: 1.05em; height: 1.05em; margin-right: 5px; vertical-align: -0.17em; background: center / contain no-repeat; }
+#kvx-feed .kvx-plat-twitch { background-image: url("data:image/png;base64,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"); }
+#kvx-feed .kvx-tw-badges { display: inline-flex; align-items: center; gap: 2px; margin-right: 4px; vertical-align: middle; }
+#kvx-feed .kvx-tw-badges img { width: 1.38em; height: 1.38em; object-fit: contain; }
+#kvx-feed .kvx-tw-name { font-weight: 700; }
+#kvx-feed .kvx-tw-action { font-style: italic; }
+#kvx-feed .kvx-tw-emote { display: inline-block !important; height: 2em !important; width: auto !important; max-width: 4em !important; object-fit: contain; vertical-align: middle !important; margin: 0 1px !important; float: none !important; }
+/* unified emotes (1.12.23, item 8): the same 2em / 4em cap in both feeds, whichever set the emote came from */
+
+#kvx-feed .kvx-tw-ew { position: relative; display: inline-block !important; vertical-align: middle; white-space: nowrap; }
+#kvx-feed .kvx-tw-zw { position: absolute !important; left: 0; top: 0; margin: 0 !important; }
+#kvx-feed .kvx-tw-chip { font: 700 .62em/1.5 system-ui, sans-serif; padding: 0 4px; border-radius: 3px; background: #3a3a3d; color: #efeff1; letter-spacing: .03em; }
+/* tap to translate (1.12.39): the chip marks a translated row, the busy line
+   shows while the translation is being fetched, and the hint cursor marks rows
+   whose text looks non-English (tap to translate) */
+#kvx-feed .kvx-tr-chip { font: 700 .62em/1.5 system-ui, sans-serif; padding: 0 4px; border-radius: 3px; background: #3a3a3d; color: #a1a1aa; letter-spacing: .03em; }
+#kvx-feed .kvx-tr-busy { color: #8b8b93; font-style: italic; }
+#kvx-feed .kvx-tr-hint { cursor: pointer; }
+
+/* ---------- Emote combo badge (combined chat) ---------- */
+#kvx-combo-stack { position: absolute; right: 10px; bottom: 44px; z-index: 5; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; pointer-events: none; max-width: calc(100% - 20px); }
+.kvx-combo { --kvx-cc: #53fc18; --kvx-cg: rgba(83, 252, 24, .55); --kvx-es: 1; --kvx-fs: 1; --kvx-bl: 3; position: relative; display: flex; align-items: center; gap: 10px; padding: 6px 14px 11px 8px; border-radius: 14px; background: rgba(18, 18, 20, .86); border: 1px solid var(--kvx-cc); box-shadow: 0 0 10px var(--kvx-cg), 0 4px 14px rgba(0, 0, 0, .5); color: #fff; font: 800 1.35em/1 system-ui, sans-serif; transform-origin: 100% 100%; transition: border-color .3s, box-shadow .3s; }
+.kvx-combo-t2 { --kvx-cc: #ffd23f; --kvx-cg: rgba(255, 210, 63, .65); }
+.kvx-combo-t3 { --kvx-cc: #ff8a1f; --kvx-cg: rgba(255, 138, 31, .7); }
+.kvx-combo-t4 { --kvx-cc: #ff3d71; --kvx-cg: rgba(255, 61, 113, .75); }
+.kvx-combo-emote { position: relative; display: inline-flex; align-items: center; justify-content: center; width: calc(44px * var(--kvx-es)); height: calc(44px * var(--kvx-es)); flex: 0 0 auto; transition: width .4s cubic-bezier(.2, 1.4, .4, 1), height .4s cubic-bezier(.2, 1.4, .4, 1); }
+.kvx-combo-emote img { position: relative; z-index: 1; max-width: calc(44px * var(--kvx-es)); max-height: calc(44px * var(--kvx-es)); height: calc(40px * var(--kvx-es)); width: auto; object-fit: contain; animation: kvx-combo-bob 1.1s ease-in-out infinite; transition: height .4s cubic-bezier(.2, 1.4, .4, 1); }
+.kvx-combo-name { position: relative; z-index: 1; font-size: .55em; max-width: 44px; overflow: hidden; text-overflow: ellipsis; }
+.kvx-combo-ring { position: absolute; inset: 0; border-radius: 50%; border: 2px solid var(--kvx-cc); box-shadow: 0 0 12px var(--kvx-cg), inset 0 0 12px var(--kvx-cg); animation: kvx-combo-glow 1s ease-in-out infinite; }
+.kvx-combo-burst { position: absolute; inset: 0; border-radius: 50%; border: 3px solid var(--kvx-cc); opacity: 0; animation: kvx-combo-burst .7s ease-out 1; }
+.kvx-combo-burst::after { content: ""; position: absolute; inset: -3px; border-radius: 50%; border: 2px solid var(--kvx-cc); opacity: 0; }
+.kvx-combo-big .kvx-combo-burst { border-width: 4px; animation: kvx-combo-bigburst .95s ease-out 1; }
+.kvx-combo-big .kvx-combo-burst::after { animation: kvx-combo-bigburst .95s ease-out .14s 1 backwards; }
+.kvx-combo-x { min-width: 2.4em; text-align: left; letter-spacing: .01em; font-size: calc(1em * var(--kvx-fs)); text-shadow: 0 0 8px var(--kvx-cg), 0 1px 2px #000; font-variant-numeric: tabular-nums; transition: font-size .4s cubic-bezier(.2, 1.4, .4, 1); }
+.kvx-combo-x.kvx-combo-pop { animation: kvx-combo-pop .32s cubic-bezier(.2, 1.6, .4, 1); }
+.kvx-combo-bar { position: absolute; left: 12px; right: 12px; bottom: 4px; height: 3px; border-radius: 2px; background: var(--kvx-cc); transform-origin: 0 50%; opacity: .85; }
+.kvx-combo-in { animation: kvx-combo-in .45s cubic-bezier(.2, 1.5, .4, 1); }
+.kvx-combo-mile { animation: kvx-combo-mile .9s cubic-bezier(.2, 1.4, .4, 1); }
+.kvx-combo-out { animation: kvx-combo-out .8s ease-in forwards; }
+.kvx-combo-gone { animation: kvx-combo-out .22s ease-in forwards; }
+.kvx-combo-out .kvx-combo-ring, .kvx-combo-gone .kvx-combo-ring { animation: none; opacity: .4; }
+.kvx-combo-out .kvx-combo-spark, .kvx-combo-gone .kvx-combo-spark { animation: none; opacity: 0; }
+/* ambient particles: more of them as the combo climbs */
+.kvx-combo-sparks { position: absolute; left: 50%; top: 50%; width: 0; height: 0; }
+.kvx-combo-spark { position: absolute; left: -2.5px; top: -2.5px; width: 5px; height: 5px; border-radius: 50%; background: var(--kvx-cc); box-shadow: 0 0 6px var(--kvx-cg); opacity: 0; animation: kvx-combo-spark var(--sd, 1.6s) ease-out var(--dl, 0s) infinite; }
+.kvx-combo-conf { position: absolute; left: -3px; top: -4px; width: 6px; height: 8px; border-radius: 1px; background: var(--kvx-cc); opacity: 0; animation: kvx-combo-conf .95s cubic-bezier(.1, .7, .3, 1) forwards; }
+.kvx-combo-conf1 { background: #fff; width: 5px; height: 5px; border-radius: 50%; }
+.kvx-combo-conf2 { background: #ffd23f; }
+@keyframes kvx-combo-in { 0% { transform: scale(.3); opacity: 0; } 60% { transform: scale(1.14); opacity: 1; } 100% { transform: scale(1); } }
+@keyframes kvx-combo-mile { 0% { transform: scale(1); } 30% { transform: scale(1.18); box-shadow: 0 0 34px var(--kvx-cc), 0 0 8px #fff, 0 4px 14px rgba(0, 0, 0, .5); } 100% { transform: scale(1); } }
+@keyframes kvx-combo-out { 0% { opacity: 1; transform: scale(1); } 30% { opacity: 1; } 100% { opacity: 0; transform: translateY(-8px) scale(.92); } }
+@keyframes kvx-combo-pop { 0% { transform: scale(1); } 40% { transform: scale(1.45); color: var(--kvx-cc); } 100% { transform: scale(1); } }
+@keyframes kvx-combo-glow { 0%, 100% { opacity: .6; transform: scale(.96); } 50% { opacity: 1; transform: scale(1.06); } }
+@keyframes kvx-combo-burst { 0% { opacity: .9; transform: scale(.8); } 100% { opacity: 0; transform: scale(2.2); } }
+@keyframes kvx-combo-bigburst { 0% { opacity: 1; transform: scale(.7); } 100% { opacity: 0; transform: scale(var(--kvx-bl)); } }
+@keyframes kvx-combo-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-2px); } }
+@keyframes kvx-combo-bar { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+@keyframes kvx-combo-spark { 0% { opacity: 0; transform: rotate(var(--a)) translateX(calc(20px * var(--kvx-es))) scale(1); } 20% { opacity: 1; } 100% { opacity: 0; transform: rotate(var(--a)) translateX(calc(46px * var(--kvx-es))) scale(.25); } }
+@keyframes kvx-combo-conf { 0% { opacity: 1; transform: translate(0, 0) rotate(0) scale(1); } 100% { opacity: 0; transform: translate(var(--dx), calc(var(--dy) + 26px)) rotate(var(--rot)) scale(.5); } }
+@media (prefers-reduced-motion: reduce) {
+  .kvx-combo-in, .kvx-combo-mile, .kvx-combo-ring, .kvx-combo-burst, .kvx-combo-emote img, .kvx-combo-x.kvx-combo-pop, .kvx-combo-big .kvx-combo-burst, .kvx-combo-big .kvx-combo-burst::after { animation: none !important; }
+  .kvx-combo-burst, .kvx-combo-spark, .kvx-combo-conf { display: none !important; }
+  .kvx-combo-emote, .kvx-combo-emote img, .kvx-combo-x { transition: none; }
+  .kvx-combo-out, .kvx-combo-gone { animation: kvx-combo-fade .3s forwards !important; }
+  @keyframes kvx-combo-fade { to { opacity: 0; } }
+}
+
+/* combined chat: editable Twitch channel (1.12.17) */
+#kvx-feed .kvx-feed-status { cursor: pointer; }
+#kvx-feed .kvx-feed-status.kvx-fs-slim { padding: 1px 10px; font-size: 10px; opacity: .75; justify-content: flex-start; }
+#kvx-feed .kvx-feed-status.kvx-fs-slim:hover { opacity: 1; }
+#kvx-feed .kvx-feed-status .kvx-fs-edit-btn { background: transparent; color: inherit; padding: 0 4px; margin-left: auto; }
+#kvx-feed .kvx-feed-status .kvx-fs-diag-btn { background: transparent; color: inherit; padding: 0 4px; }
+#kvx-feed .kvx-feed-status.kvx-fs-slim .kvx-fs-edit-btn { margin-left: 0; }
+#kvx-feed .kvx-feed-status.kvx-fs-slim .kvx-fs-diag-btn { margin-left: auto; }
+/* (1.12.25) In-feed diagnostics panel: rows of label/value, sticky under the status line so it stays put while the feed scrolls. */
+#kvx-feed .kvx-feed-diag { position: sticky; top: 24px; z-index: 2; max-height: 55%; overflow-y: auto; padding: 6px 10px 8px; font: 11px/1.45 system-ui, sans-serif; background: rgba(24, 24, 27, .97); color: #d4d4d8; border-bottom: 1px solid rgba(255, 255, 255, .12); text-align: left; }
+#kvx-feed .kvx-fd-head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; font-weight: 600; color: #fff; }
+#kvx-feed .kvx-fd-head button { font: inherit; color: #fff; background: #772ce8; border: 0; border-radius: 4px; padding: 1px 8px; cursor: pointer; }
+#kvx-feed .kvx-fd-head button:last-child { margin-left: auto; background: transparent; color: #adadb8; }
+#kvx-feed .kvx-fd-sec { margin: 6px 0 2px; font-weight: 600; color: #a78bfa; }
+#kvx-feed .kvx-fd-row { display: flex; gap: 8px; padding: 1px 0; }
+#kvx-feed .kvx-fd-k { flex: 0 0 46%; color: #adadb8; }
+#kvx-feed .kvx-fd-v { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+#kvx-feed .kvx-fd-warn .kvx-fd-v { color: #fbbf24; }
+#kvx-feed .kvx-fd-info .kvx-fd-v { color: #93c5fd; }
+#kvx-feed .kvx-feed-status.kvx-fs-err .kvx-fs-edit-btn { margin-left: 0; }
+#kvx-feed .kvx-feed-status.kvx-fs-editor { cursor: default; justify-content: flex-start; flex-wrap: wrap; }
+#kvx-feed .kvx-feed-status.kvx-fs-editor input { flex: 1 1 110px; min-width: 90px; font: inherit; color: #efeff1; background: #0e0e10; border: 1px solid #53535f; border-radius: 4px; padding: 2px 6px; }
+#kvx-feed .kvx-feed-status.kvx-fs-editor button:nth-of-type(n+2) { background: #3a3a44; }
+#kvx-feed .kvx-feed-status .kvx-fs-msg { color: #ffb3a7; white-space: normal; }

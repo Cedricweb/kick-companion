@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Kick Companion</title>
+<style>
+  :root { color-scheme: light dark; --accent: #2f9e0f; }
+  body { font: 14px/1.5 system-ui, sans-serif; max-width: 720px; margin: 24px auto; padding: 0 16px; }
+  h1 { font-size: 20px; margin-bottom: 4px; }
+  h2 { font-size: 15px; margin: 28px 0 8px; padding-bottom: 4px; border-bottom: 1px solid #8884; }
+  label { display: block; margin: 8px 0 2px; }
+  label.check { display: flex; gap: 8px; align-items: center; margin: 6px 0; }
+  small { opacity: .7; display: block; }
+  textarea, input[type=text], input[type=number] { width: 100%; box-sizing: border-box; font: inherit; padding: 6px; }
+  input[type=number] { width: 100px; }
+  textarea { min-height: 70px; font-family: ui-monospace, monospace; font-size: 13px; }
+  button { font: inherit; padding: 6px 12px; margin-right: 6px; cursor: pointer; }
+  #status { color: var(--accent); margin-left: 8px; }
+</style>
+</head>
+<body>
+<h1>Kick Companion</h1>
+<small>Changes save automatically and apply to open Kick tabs right away. For list fields, put one entry per line. A line written as /pattern/i is treated as a regular expression.</small>
+<small><a href="#" id="showWelcome">Show the welcome page</a> — a first-run tour of the K button, combined chat, summary and translation.</small>
+<span id="status"></span>
+
+<h2>Quick panel</h2>
+<label class="check"><input type="checkbox" data-key="ui.showButton"> Show the K button in Kick's top navigation bar that opens a quick panel</label>
+
+<label class="check"><input type="checkbox" data-key="ui.showStats"> Show the stream stats overlay (chatters per minute, messages per minute, resolution, buffer, dropped frames)</label>
+
+<h2>Chat tools</h2>
+<label class="check"><input type="checkbox" data-key="chat.compact"> Compact chat spacing</label>
+<label>Chat text size (percent)<input type="number" min="70" max="200" data-key="chat.fontScale"></label>
+<label class="check"><input type="checkbox" data-key="chat.combinedTwitchChat"> Combined chat: show the streamer's Twitch chat (same channel name) in one shared feed with Kick chat, in true message-time order. Read-only; Twitch rows are marked with a Twitch logo. Off by default.</label>
+<small>Combined chat uses the Twitch channel with the same name as the Kick channel by default. To use a different Twitch channel for one Kick channel, click the Twitch line at the top of the combined chat feed (or its pencil) and enter a name; Reset there goes back to the default. Saved names are part of Export/Import. Emotes: Twitch rows show Twitch, 7TV, BTTV and FFZ emotes, plus Kick emotes seen in Kick chat this session; Kick rows also show Twitch / 7TV / BTTV / FFZ emote words, all at the same capped size (2em tall, 4em wide). Twitch rows are ordered by the time Twitch sent them; the status line shows the Twitch lag when it is over ~0.75s.</small>
+<label class="check"><input type="checkbox" data-key="chat.twitchEvents"> Twitch event rows in combined chat: subs, gifted subs, raids, new-chatter rituals, Bits badges, and moderation (timeouts, bans, deleted messages, slow / subs-only / emote-only mode). One line each, collapsed — click a row for details.</label>
+<label class="check"><input type="checkbox" data-key="chat.twitchColorblind"> Colour-blind-safe Twitch rows: Twitch names use a high-contrast palette, with underlined names</label>
+<label class="check"><input type="checkbox" data-key="summary.enabled"> Chat summary: a pinned 2–3 sentence summary at the top of the combined feed — the mood of chat and the main topics, refreshed every 5 minutes. Needs combined chat on. Off by default.</label>
+<label>Gemini API key (free: <a href="https://aistudio.google.com/" target="_blank" rel="noopener">Google AI Studio</a>, Get API key — no card needed)<input type="password" autocomplete="off" data-key="summary.geminiKey" placeholder="AIza..."></label>
+<small>The key is a secret: anyone with it can use your Gemini quota. It is kept only in this browser profile and is left out of reports and exported settings. Chat text is sent to Google's Gemini API only when a key is set; without a key the summary is written locally in the extension instead. The last summary per channel is saved, so when the stream is offline the bar still shows the recap of the last session. On Google's free tier, your prompts may be used to improve Google's products.</small>
+<label class="check"><input type="checkbox" data-key="translate.enabled"> Tap to translate (combined chat): tap a message to translate it to English, tap again to see the original</label>
+<small>Tapping a message sends its text to MyMemory (api.mymemory.translated.net) — free, no key needed, 5000 free characters a day. Only messages you tap are sent; nothing is translated automatically.</small>
+<label class="check"><input type="checkbox" data-key="combo.enabled"> Emote combo (combined chat): when 10 different people send the same emote within 2 seconds, show a combo badge with a growing counter above the input. Each person counts once per combo. When it ends, one row stays in the feed with the emote, its name and the final count.</label>
+<label class="check"><input type="checkbox" data-key="chat.userLog"> Alt+click a message to see that user's recent messages (mute, highlight or search them from there)</label>
+<label>Always highlight these users (teal)<textarea data-key="highlights.users"></textarea></label>
+<label class="check"><input type="checkbox" data-key="highlights.newChatters"> Mark first-time chatters on Twitch (green edge)</label>
+<small>Twitch only: Twitch tags a user's first message in the channel (first-msg), so that row gets the green edge. Kick has no first-time signal, so Kick rows are never marked. Off by default; works on its own — the Highlights master switch is not needed for this one.</small>
+<label class="check"><input type="checkbox" data-key="ui.hotkeys"> Keyboard shortcuts (outside text fields): S screenshot, L jump to live, / search chat, I stats overlay</label>
+
+<h2>Chat filtering</h2>
+<label class="check"><input type="checkbox" data-key="filters.enabled"> Enable filtering</label>
+<label class="check"><input type="checkbox" data-key="filters.hideCommands"> Hide bot commands (messages starting with !)</label>
+<label class="check"><input type="checkbox" data-key="filters.hideBots"> Hide messages from known bots</label>
+<label class="check"><input type="checkbox" data-key="filters.hideLinks"> Hide messages containing links</label>
+<label>Muted words / patterns<textarea data-key="filters.mutedWords"></textarea></label>
+<label>Muted users<textarea data-key="filters.mutedUsers"></textarea></label>
+<label>Bot names<textarea data-key="filters.botNames"></textarea></label>
+
+<h2>Chat highlights</h2>
+<label class="check"><input type="checkbox" data-key="highlights.enabled"> Enable highlights</label>
+<label>Your Kick username (needed for mention highlighting)<input type="text" data-key="highlights.myName"></label>
+<label class="check"><input type="checkbox" data-key="highlights.mentions"> Highlight @mentions of you</label>
+<label class="check"><input type="checkbox" data-key="highlights.mods"> Highlight moderators</label>
+<label class="check"><input type="checkbox" data-key="highlights.vips"> Highlight VIPs</label>
+<label class="check"><input type="checkbox" data-key="highlights.subs"> Highlight subscribers / founders</label>
+<label class="check"><input type="checkbox" data-key="highlights.streamer"> Highlight the streamer</label>
+<label>Highlight keywords<textarea data-key="highlights.keywords"></textarea></label>
+<label class="check"><input type="checkbox" data-key="highlights.sound"> Play a sound on mentions and keywords</label>
+
+<h2>Deleted messages</h2>
+<label class="check"><input type="checkbox" data-key="deletedMessages.enabled"> Show the original text of deleted messages, after Kick's "Deleted by ..." label</label>
+<label class="check"><input type="checkbox" data-key="deletedMessages.showAI"> ... when removed by AI / automated moderation</label>
+<label class="check"><input type="checkbox" data-key="deletedMessages.showModerators"> ... when removed by a moderator or the streamer</label>
+<label class="check"><input type="checkbox" data-key="deletedMessages.showUnknown"> ... when Kick does not say who removed it</label>
+<small>Kick keeps a deleted message in chat and replaces its text with a label. The extension remembers each message it saw live, so it can show the original text next to that label. Messages deleted before you opened the channel, or while the tab was scrolled up, cannot be recovered.</small>
+
+<h2>Clutter</h2>
+<label class="check"><input type="checkbox" data-key="clutter.hideRecommended"> Hide the "Recommended" section in the sidebar</label>
+<label>Extra CSS selectors to hide<textarea data-key="clutter.customSelectors"></textarea>
+<small>Example: [class*="banner"]. Right-click an element on Kick and choose Inspect to find its selector.</small></label>
+
+<h2>Player</h2>
+<label class="check"><input type="checkbox" data-key="player.catchup"> Live catch-up (speed up slightly when buffered far behind live)</label>
+<label>Start catching up when buffer exceeds (seconds)<input type="number" min="2" max="60" data-key="player.maxBuffer"></label>
+<label>Jump to live edge when buffer exceeds (seconds)<input type="number" min="5" max="120" data-key="player.hardSeek"></label>
+<label class="check"><input type="checkbox" data-key="player.stallRecovery"> Auto-recover a frozen stream</label>
+<label class="check"><input type="checkbox" data-key="player.toolbar"> Player toolbar on hover: screenshot, jump to live</label>
+<h2>Log (for improvements)</h2>
+<small>Advanced diagnostics are off by default. When on, the extension records errors, whether Kick's page layout still matches, and short structure samples (tag and class names only, never chat text). Copy the report and paste it to an AI assistant to get fixes and improvements.</small>
+<label class="check"><input type="checkbox" data-key="diagnostics.advanced"> Advanced diagnostics (for bug reports)</label>
+<small>When this is on, the self-check and structure capture run automatically after you open a channel, and the log below is stored. When off, the buttons below are disabled and nothing is stored.</small>
+<p>
+  <button id="structCapture">Run self-check + capture structure from my open Kick tab</button>
+  <small>Records how Kick's page is built and runs a self-check of every feature (chat extraction, live detection, player, overlays, timing, recent actions). Chat text and usernames are never recorded, only lengths and structure. It also happens automatically 20 seconds and 3 minutes after you open a channel, but only while Advanced diagnostics is on.</small>
+</p>
+<p>
+  <button id="logCopy">Copy report</button>
+  <button id="logDownload">Download report</button>
+  <button id="logClear">Clear log</button>
+</p>
+<label>Add a note (something that didn't work or you want improved)
+  <textarea id="noteText" placeholder="e.g. mod highlight doesn't show on VOD chat; I'd like a bigger font"></textarea>
+</label>
+<p><button id="noteAdd">Add note to log</button></p>
+<pre id="logView" style="max-height:320px;overflow:auto;white-space:pre-wrap;font-size:12px;background:#8881;padding:8px;"></pre>
+
+<h2>Backup</h2>
+<button id="export">Export settings</button>
+<button id="import">Import settings</button>
+<button id="reset">Reset to defaults</button>
+<input type="file" id="file" accept="application/json" hidden>
+
+<script src="defaults.js"></script>
+<script src="options.js"></script>
+</body>
+</html>
