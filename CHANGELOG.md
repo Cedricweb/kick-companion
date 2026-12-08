@@ -1,0 +1,10 @@
+# Kick Companion 1.0.0
+
+First public release.
+
+- **Combined Twitch + Kick chat.** One shared feed for both chats, in true message-time order, with a latency indicator. Twitch rows are marked with a Twitch logo only. 7TV, BTTV and FFZ emotes are unified across both chats at a capped size, including Kick's own built-in emotes, and Kick emotes seen this session also resolve in Twitch rows.
+- **Chat summary.** A pinned 2–3 sentence recap of the mood and topics every 5 minutes — AI with a free Gemini key, or written locally with no setup. The last summary per channel is saved, so it still shows a recap while the stream is offline.
+- **Tap to translate.** Tap a message in the combined feed to translate it to English, tap again for the original. Only messages you tap are sent (to MyMemory, free, no key needed).
+- **First-time chatter highlights (Twitch only)** with a green edge, plus moderation and event rows for timeouts, bans, deletions, subs, gifts and raids.
+- **Diagnostics.** A built-in diagnostics panel and self-check report, so problems can be located and fixed.
+- **This release:** Discord notifications removed (the feature was unused); chat filters no longer hide bot commands or bot messages by default, so new users see the whole chat; a first-run welcome page explains the K button, combined chat, summary and translation. The data-collection declaration now lists the optional transmissions (chat messages for the summary/translation, and the Gemini API key) instead of claiming none; the translate hint also fires on common Latin-script words (Spanish, French, German, Dutch, Portuguese, Italian) so unaccented messages get a hint too; stale developer notes removed.

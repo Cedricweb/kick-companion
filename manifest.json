@@ -1,0 +1,74 @@
+{
+  "manifest_version": 2,
+  "name": "Kick Companion",
+  "version": "1.0.0",
+  "description": "Kick chat and Twitch chat in one feed — unified 7TV, BTTV and FFZ emotes, live AI chat summaries, tap-to-translate, and a cleaner Kick player. Free.",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "{c032e503-242e-4bd4-87b4-72e95db27182}",
+      "strict_min_version": "140.0",
+      "data_collection_permissions": {
+        "required": [
+          "none"
+        ],
+        "optional": [
+          "personalCommunications",
+          "authenticationInfo"
+        ]
+      }
+    },
+    "gecko_android": {
+      "strict_min_version": "142.0"
+    }
+  },
+  "icons": {
+    "48": "icon.svg",
+    "96": "icon.svg"
+  },
+  "permissions": [
+    "storage",
+    "*://kick.com/*",
+    "*://*.kick.com/*",
+    "https://7tv.io/*",
+    "https://gql.twitch.tv/*",
+    "wss://irc-ws.chat.twitch.tv/*",
+    "https://cdn.7tv.app/*",
+    "https://api.betterttv.net/*",
+    "https://cdn.betterttv.net/*",
+    "https://api.frankerfacez.com/*",
+    "https://cdn.frankerfacez.com/*",
+    "https://*.frankerfacez.com/*",
+    "https://generativelanguage.googleapis.com/*",
+    "https://api.mymemory.translated.net/*"
+  ],
+  "background": {
+    "scripts": [
+      "defaults.js",
+      "background.js"
+    ]
+  },
+  "browser_action": {
+    "default_title": "Kick Companion settings",
+    "default_icon": "icon.svg"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "*://kick.com/*",
+        "*://*.kick.com/*"
+      ],
+      "js": [
+        "defaults.js",
+        "content.js"
+      ],
+      "css": [
+        "content.css"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  }
+}
