@@ -24,12 +24,8 @@ const KVX_DEFAULTS = {
     newChatters: false
   },
   chat: {
-    collapseSpam: true,
-    spamWindow: 10,
-    focusMode: false,
     fontScale: 100,
     compact: false,
-    timestamps: false,
     userLog: true,
     combinedTwitchChat: false,
     twitchChannels: [],
@@ -37,10 +33,7 @@ const KVX_DEFAULTS = {
     twitchColorblind: false
   },
   combo: {
-    enabled: true,
-    minUsers: 7,
-    windowSec: 2,
-    endSec: 5
+    enabled: true
   },
   deletedMessages: {
     enabled: true,

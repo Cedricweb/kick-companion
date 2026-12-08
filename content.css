@@ -13,16 +13,6 @@
   margin-top: 0 !important;
   margin-bottom: 0 !important;
 }
-.kvx-ts [data-kvx-time]::before {
-  content: attr(data-kvx-time);
-  float: left;
-  margin-right: .45em;
-  font-size: .72em;
-  line-height: 1.9;
-  opacity: .5;
-  font-variant-numeric: tabular-nums;
-}
-
 .kvx-hl-streamer { box-shadow: inset 3px 0 0 #f85149; background: rgba(248, 81, 73, .10) !important; }
 .kvx-hl-mod      { box-shadow: inset 3px 0 0 #3fb950; background: rgba(63, 185, 80, .10) !important; }
 .kvx-hl-vip      { box-shadow: inset 3px 0 0 #f778ba; background: rgba(247, 120, 186, .10) !important; }
@@ -33,13 +23,6 @@
 .kvx-hl-mention  { box-shadow: inset 3px 0 0 #ffc800; background: rgba(255, 200, 0, .18) !important; }
 
 .kvx-flash { outline: 2px solid #fff !important; outline-offset: -2px; }
-
-[data-kvx-count]::after {
-  content: " \00d7" attr(data-kvx-count);
-  opacity: .7;
-  font-size: .8em;
-  font-weight: 600;
-}
 
 
 /* Messages Kick reports as deleted keep their row; we add the original text after Kick's label. */
@@ -138,6 +121,7 @@
 #kvx-feed .kvx-sys-detail { display: none; padding: 2px 8px 2px 26px; font-size: .92em; color: #adadb8; overflow-wrap: anywhere; }
 #kvx-feed .kvx-mrow-sys.kvx-expanded .kvx-sys-detail { display: block; }
 #kvx-feed .kvx-mrow-sys.kvx-expanded .kvx-sys-more { display: none; }
+#kvx-feed .kvx-combo-row-emote { height: 1.3em; width: auto; max-width: 2.6em; vertical-align: -0.25em; margin-right: .3em; }
 /* a Twitch message deleted by a mod (CLEARMSG): dimmed, with a note — the row stays, like Kick deletions */
 #kvx-feed .kvx-tw-deleted .kvx-tw-body { opacity: .55; }
 #kvx-feed .kvx-tw-deleted-note { font-style: italic; opacity: .85; }

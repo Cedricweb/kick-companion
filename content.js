@@ -20,8 +20,22 @@
   let S = kvxMerge(KVX_DEFAULTS, {});
   let rules = { words: [], keywords: [], users: new Set(), bots: new Set(), friends: new Set(), mention: null };
   let quietUntil = 0;
-  const spam = new Map();
-  const stats = { seen: 0, noUser: 0, hidden: 0, highlighted: 0, collapsed: 0 };
+  // Chat-speed measurement for the diagnostics panel: rolling 10 s window of
+  // feed arrivals, shown as messages/second. Nothing is gated on it.
+  const FEED_RATE_WINDOW_MS = 10000;
+  let feedRateTimes = [];
+  function noteFeedArrival() {
+    const now = Date.now();
+    feedRateTimes.push(now);
+    const cut = now - FEED_RATE_WINDOW_MS;
+    while (feedRateTimes.length && feedRateTimes[0] < cut) feedRateTimes.shift();
+  }
+  function feedRate() {
+    const now = Date.now(), cut = now - FEED_RATE_WINDOW_MS;
+    while (feedRateTimes.length && feedRateTimes[0] < cut) feedRateTimes.shift();
+    return feedRateTimes.length / (FEED_RATE_WINDOW_MS / 1000);
+  }
+  const stats = { seen: 0, noUser: 0, hidden: 0, highlighted: 0 };
   const badgeNames = new Set();
 
   // Kick keeps only the newest ~300 chat messages, so the data-index of the newest row stops rising
@@ -30,7 +44,6 @@
   let prevCounts = new Map();    // the same, one pass earlier
   let freshQueue = new Map();    // fingerprint -> new occurrences found by the latest pass (consumed by processEntry)
   const rowMem = new WeakMap();  // row element -> { idx, fp, user, text, deleted }
-  const timeByFp = new Map();
 
   // Live chat activity (for chatters/min) and the mentions list.
   const activity = [];
@@ -522,7 +535,7 @@
     const spamKey = text.toLowerCase() + '|' + emotes;
     const fp = user ? user.toLowerCase() + '|' + spamKey : 's|' + spamKey;
     return {
-      user, text, links, fp, spamKey, delLabel, sig: (el.getAttribute('data-index') || '') + '|' + fp, badges,
+      user, text, links, fp, delLabel, sig: (el.getAttribute('data-index') || '') + '|' + fp, badges,
       nameSrc: nameBtn ? 'button' : (nameGroup ? 'group' : 'none'),
       bodySrc: body ? 'span' : (legacyContent.length ? 'legacy' : 'fallback'),
       emoteCount: emoteNodes.length,
@@ -542,7 +555,6 @@
   function clearEntry(el) {
     el.classList.remove(...Array.from(el.classList).filter((c) => c.startsWith('kvx-')));
     delete el.dataset.kvx;
-    delete el.dataset.kvxCount;
     delete el.dataset.kvxWhy;
     delete el.dataset.kvxSig; // otherwise a settings change leaves rows unstyled: the re-scan would skip them
   }
@@ -555,7 +567,7 @@
 
   function processEntryCore(el) {
     if (el.hasAttribute('data-kvx-preserved')) return;
-    const { user, text, sig, badges, fp, spamKey, delLabel, links } = extract(el);
+    const { user, text, sig, badges, fp, delLabel, links } = extract(el);
     el.classList.add('kvx-kick-row');
     if (!user && !text) return; // not rendered yet; a later mutation will retry
     if (el.dataset.kvxSig === sig) return;
@@ -614,15 +626,12 @@
       if (stale) stale.removeAttribute('data-kvx-orig');
       if (fresh && !user && text.length < 300 && MOD_EVENT_RE.test(text)) systemModNotice(el, text);
     }
-    rowMem.set(el, { idx: idxNum, fp, spamKey, user, text: deleted ? origText : text, links: deleted ? origLinks : links, deleted });
+    rowMem.set(el, { idx: idxNum, fp, user, text: deleted ? origText : text, links: deleted ? origLinks : links, deleted });
 
     if (complete && !deleted) {
       seenUsers.add(lowUser);
       if (fresh) recordMessage(user, lowUser, text, fp);
     }
-    const shownAt = timeByFp.get(fp);
-    if (shownAt && !deleted) el.setAttribute('data-kvx-time', shownAt);
-    else el.removeAttribute('data-kvx-time');
     if (searchQuery && !matchesSearch(user, text)) el.classList.add('kvx-nosearch');
     const f = S.filters;
     const h = S.highlights;
@@ -635,31 +644,6 @@
       else if (f.hideCommands && text.startsWith('!')) { hide = true; why = 'command'; }
       else if (f.hideLinks && /https?:\/\/|www\./i.test(text)) { hide = true; why = 'link'; }
       else if (hit(rules.words, text)) { hide = true; why = 'muted-word'; }
-    }
-
-    if (!hide && !deleted && S.chat.collapseSpam && spamKey.length > 2) {
-      const now = Date.now();
-      const prev = spam.get(spamKey);
-      if (prev && prev.el === el) {
-        // The leader row was just re-read (its index shifted); keep its counter.
-        if (prev.count > 1) el.dataset.kvxCount = String(prev.count);
-      } else if (prev && prev.el.isConnected && prev.el.dataset.kvxLead === spamKey && (rowMem.get(prev.el) || {}).spamKey === spamKey && !(Number(prev.el.getAttribute('data-index')) > idxNum) && now - prev.time < S.chat.spamWindow * 1000) {
-        if (el.dataset.kvxCounted !== spamKey) {
-          // Count each repeated row once, no matter how often it is re-read after index shifts.
-          el.dataset.kvxCounted = spamKey;
-          prev.count += 1;
-          prev.el.dataset.kvxCount = String(prev.count);
-          stats.collapsed += 1;
-        }
-        hide = true;
-        why = 'spam';
-      } else {
-        spam.set(spamKey, { el, count: 1, time: now });
-        el.dataset.kvxLead = spamKey;
-      }
-      if (spam.size > 400) {
-        for (const [k, v] of spam) if (now - v.time > S.chat.spamWindow * 1000) spam.delete(k);
-      }
     }
 
     if (hide) {
@@ -698,22 +682,15 @@
       if (fresh && !own && (men || kw)) addMention(el, user, text, men ? 'mention' : 'keyword');
     }
 
-    // Focus mode: only the people and messages that matter.
-    if (S.chat.focusMode && user && !(isStreamer || isMod || isVip || isFriend || own || kw || men)) {
-      el.classList.add('kvx-hidden');
-      el.dataset.kvxWhy = 'focus';
-      bump('hide:focus');
-    }
   }
 
   function recordMessage(user, lowUser, text, fp) {
     const now = Date.now();
+    noteFeedArrival();
     totalMsgs += 1;
     activity.push({ t: now, user: lowUser });
     sessionLog.push({ t: now, user, text });
     if (sessionLog.length > SESSION_MAX) sessionLog.shift();
-    timeByFp.set(fp, new Date(now).toTimeString().slice(0, 8));
-    if (timeByFp.size > 3000) timeByFp.delete(timeByFp.keys().next().value);
     let u = userLog.get(lowUser);
     if (!u) {
       u = { name: user, msgs: [], count: 0 };
@@ -908,9 +885,6 @@
     ['Chat', [
       ['filters.enabled', 'Chat filtering'],
       ['highlights.enabled', 'Highlights'],
-      ['chat.collapseSpam', 'Collapse spam'],
-      ['chat.focusMode', 'Focus chat', 'Streamer, mods, VIPs and mentions only'],
-      ['chat.timestamps', 'Message timestamps'],
       ['chat.compact', 'Compact chat']
     ]],
     ['Filtering', [
@@ -929,7 +903,7 @@
       ['chat.combinedTwitchChat', 'Combined Twitch chat', 'Merge matching Twitch messages into Kick’s chat feed; read-only and off by default'],
       ['chat.twitchEvents', 'Twitch event rows', 'Subs, gifts, raids and moderation in the combined feed'],
       ['chat.twitchColorblind', 'Colour-blind-safe Twitch names', 'High-contrast name palette and underlined names on Twitch rows'],
-      ['combo.enabled', 'Emote combo', 'Combined chat: combo badge when many people send the same emote'],
+      ['combo.enabled', 'Emote combo', 'Combined chat: combo badge when 10 people send the same emote in 2 seconds'],
       ['translate.enabled', 'Tap to translate', 'Tap a message in the combined feed to translate it to English; tap again for the original (free, no key)'],
       ['summary.enabled', 'Chat summary', 'Pinned AI summary of the mood and topics in chat, refreshed every 5 min']
     ]],
@@ -1129,7 +1103,7 @@
       ui.root.getElementById('fsv').textContent = fsEl.value + '%';
     }
     ui.root.getElementById('stats').textContent =
-      'Hidden ' + stats.hidden + '  ·  Collapsed ' + stats.collapsed + '  ·  Highlighted ' + stats.highlighted;
+      'Hidden ' + stats.hidden + '  ·  Highlighted ' + stats.highlighted;
     const top = Array.from(userLog.values()).sort((a, b) => b.count - a.count).slice(0, 3)
       .map((u) => u.name + ' ' + u.count).join(', ');
     ui.root.getElementById('sess').textContent = totalMsgs
@@ -1168,25 +1142,25 @@
       <style>
         * { box-sizing: border-box; font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif; }
         :host { --fg: #fff; --mut: #9c9c9d; --hair: rgba(255,255,255,.09); --hair2: rgba(255,255,255,.15);
-                --warm: linear-gradient(100deg, #ffb347 0%, #ff6b4a 45%, #ff2f3a 100%); }
+                --kick: linear-gradient(100deg, #8dff5e 0%, #53fc18 45%, #1fae59 100%); }
         .mono, .chip { font-family: "Geist Mono", "GeistMono", ui-monospace, "SF Mono", Menlo, monospace; }
         #fab { width: 34px; height: 34px; border-radius: 50%; border: 0; cursor: pointer;
-               background: #0b0c0e; color: #ff6b4a; font-weight: 700; font-size: 16px;
-               opacity: .4; transition: opacity .15s; box-shadow: 0 0 0 1px rgba(255,107,74,.4); }
+               background: #0b0c0e; color: #53fc18; font-weight: 700; font-size: 16px;
+               opacity: .4; transition: opacity .15s; box-shadow: 0 0 0 1px rgba(83,252,24,.4); }
         #fab:hover, #fab.open { opacity: 1; }
         :host([data-nav]) #fab { width: 32px; height: 32px; border-radius: 6px; opacity: 1; box-shadow: none;
                                  background: #2b2f31; color: #f2f2f2; font-size: 14px; font-weight: 700;
                                  display: inline-flex; align-items: center; justify-content: center; padding: 0;
                                  transition: background .15s; }
         :host([data-nav]) #fab:hover, :host([data-nav]) #fab.open { background: #3a3f42; opacity: 1; }
-        :host([data-nav]) #fab.claim { color: #ffb347; box-shadow: none; background: #3a2a1f; }
+        :host([data-nav]) #fab.claim { color: #53fc18; box-shadow: none; background: #1a2b12; }
         :host([data-nav]) #badge { top: -4px; right: -4px; }
         #wrap { position: relative; }
         #badge { position: absolute; top: -5px; right: -5px; min-width: 16px; padding: 0 4px; height: 16px;
-                 border-radius: 8px; background: var(--warm); color: #111; font-size: 10px; font-weight: 700;
+                 border-radius: 8px; background: var(--kick); color: #111; font-size: 10px; font-weight: 700;
                  line-height: 16px; text-align: center; pointer-events: none; }
         #badge[hidden] { display: none; }
-        #fab.claim { opacity: 1; color: #ffb347; box-shadow: 0 0 0 2px #ff6b4a; }
+        #fab.claim { opacity: 1; color: #53fc18; box-shadow: 0 0 0 2px #53fc18; }
 
         #panel { position: absolute; left: 0; bottom: 42px; width: 348px; max-height: 80vh; display: flex; flex-direction: column;
                  background: rgba(9,10,12,.94); color: var(--fg); border: 1px solid var(--hair2); border-radius: 16px;
@@ -1198,7 +1172,7 @@
         /* living aurora behind the header (pure CSS, 0% = full bloom) */
         .aur { position: absolute; left: 0; right: 0; top: 0; height: 150px; overflow: hidden; pointer-events: none; z-index: 0; }
         .aur i { position: absolute; top: -70px; width: 120px; height: 260px; border-radius: 50%; filter: blur(26px);
-                 background: linear-gradient(180deg, #ffb347, #ff6b4a 45%, #ff2f3a 70%, transparent);
+                 background: linear-gradient(180deg, #8dff5e, #53fc18 45%, #1fae59 70%, transparent);
                  transform: rotate(26deg); opacity: .5; mix-blend-mode: screen; }
         .aur i:nth-child(1) { left: -20px; animation: d1 17s ease-in-out infinite alternate, br 13s ease-in-out infinite; }
         .aur i:nth-child(2) { left: 90px; width: 80px; animation: d2 21s ease-in-out infinite alternate, br 16s ease-in-out -5s infinite; }
@@ -1215,9 +1189,9 @@
 
         .head, .tabs, .body, .foot { position: relative; z-index: 1; }
         .head { display: flex; align-items: center; gap: 10px; padding: 14px 12px 10px 14px; }
-        .logo { width: 24px; height: 24px; border-radius: 7px; background: var(--warm); color: #0b0c0e; font-weight: 800;
+        .logo { width: 24px; height: 24px; border-radius: 7px; background: var(--kick); color: #0b0c0e; font-weight: 800;
                 font-size: 13px; display: flex; align-items: center; justify-content: center; flex: none;
-                box-shadow: 0 0 16px -2px rgba(255,107,74,.7); }
+                box-shadow: 0 0 16px -2px rgba(83,252,24,.7); }
         .ttl { flex: 1; min-width: 0; font-weight: 600; font-size: 14px; line-height: 1.2; letter-spacing: -.01em; }
         .ttl small { display: block; font-weight: 400; font-size: 11px; color: rgba(255,255,255,.6); font-family: "Geist Mono", ui-monospace, monospace; }
         .ib { width: 28px; height: 28px; border: 0; border-radius: 8px; background: rgba(255,255,255,.06); color: #c9c9ca; cursor: pointer;
@@ -1228,18 +1202,18 @@
                font-size: 12px; font-weight: 500; border-radius: 999px; transition: background .15s, color .15s; }
         .tab:hover { color: #fff; }
         .tab.on { color: #fff; background: rgba(255,255,255,.12); }
-        .tab .cnt { margin-left: 4px; padding: 0 5px; border-radius: 8px; background: var(--warm); color: #111; font-size: 10px; font-weight: 700; }
+        .tab .cnt { margin-left: 4px; padding: 0 5px; border-radius: 8px; background: var(--kick); color: #111; font-size: 10px; font-weight: 700; }
         .tab .cnt:empty { display: none; }
-        .tab.dot::after { content: ''; position: absolute; top: 5px; right: 8px; width: 6px; height: 6px; border-radius: 50%; background: #ff6b4a; box-shadow: 0 0 8px #ff6b4a; }
+        .tab.dot::after { content: ''; position: absolute; top: 5px; right: 8px; width: 6px; height: 6px; border-radius: 50%; background: #53fc18; box-shadow: 0 0 8px #53fc18; }
         .body { flex: 1; min-height: 0; overflow: auto; padding: 10px 14px 12px; scrollbar-width: thin; scrollbar-color: #333 transparent; }
         .pane[hidden] { display: none; }
         .foot { min-height: 28px; padding: 6px 14px; border-top: 1px solid var(--hair); font-size: 11px; color: var(--mut);
                 display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-        #msg { color: #ffb347; }
+        #msg { color: #53fc18; }
         .chip { font-size: 10px; color: var(--mut); padding: 1px 6px; border: 1px solid var(--hair2); border-bottom-width: 2px; border-radius: 5px; background: rgba(255,255,255,.04); }
 
         #find { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; padding: 0 10px; border: 1px solid var(--hair2); border-radius: 10px; background: rgba(0,0,0,.4); }
-        #find:focus-within { border-color: #ff6b4a; box-shadow: 0 0 0 3px rgba(255,107,74,.16); }
+        #find:focus-within { border-color: #53fc18; box-shadow: 0 0 0 3px rgba(83,252,24,.16); }
         #find input { flex: 1; min-width: 0; height: 34px; border: 0; outline: 0; background: transparent; color: #fff; font-size: 13px; }
         #find input::placeholder { color: #6f7072; }
         #find svg { color: var(--mut); flex: none; }
@@ -1253,27 +1227,27 @@
         .track { flex: none; width: 32px; height: 19px; border-radius: 999px; background: rgba(255,255,255,.12); border: 1px solid var(--hair2); position: relative; transition: background .2s; }
         .track::after { content: ''; position: absolute; top: 2px; left: 2px; width: 13px; height: 13px; border-radius: 50%;
                         background: #c9c9ca; transition: transform .2s, background .2s; }
-        input:checked + .track { background: var(--warm); border-color: transparent; box-shadow: 0 0 14px -3px rgba(255,107,74,.7); }
+        input:checked + .track { background: var(--kick); border-color: transparent; box-shadow: 0 0 14px -3px rgba(83,252,24,.7); }
         input:checked + .track::after { transform: translateX(13px); background: #fff; }
-        input:focus-visible + .track { outline: 2px solid #ff6b4a; outline-offset: 2px; }
+        input:focus-visible + .track { outline: 2px solid #53fc18; outline-offset: 2px; }
 
         .seg { display: flex; background: rgba(0,0,0,.4); border: 1px solid var(--hair); border-radius: 10px; padding: 3px; gap: 2px; margin: 6px 0 4px; }
         .seg button { flex: 1; padding: 6px 0; border: 0; border-radius: 7px; background: transparent; color: var(--mut);
                       font-size: 12px; font-weight: 500; cursor: pointer; }
         .seg button:hover { color: #fff; }
-        .seg button.on { background: rgba(255,255,255,.14); color: #fff; box-shadow: inset 0 0 0 1px rgba(255,107,74,.55); }
+        .seg button.on { background: rgba(255,255,255,.14); color: #fff; box-shadow: inset 0 0 0 1px rgba(83,252,24,.55); }
         .hint { font-size: 11px; color: var(--mut); padding: 0 2px; line-height: 1.5; }
         .slider { padding: 6px 0 2px; }
         .slider .top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; font-weight: 500; }
-        .slider output { font-family: "Geist Mono", ui-monospace, monospace; font-size: 12px; color: #ffb347; }
-        input[type=range] { width: 100%; accent-color: #ff6b4a; margin: 0; }
+        .slider output { font-family: "Geist Mono", ui-monospace, monospace; font-size: 12px; color: #53fc18; }
+        input[type=range] { width: 100%; accent-color: #53fc18; margin: 0; }
         #stats { margin: 14px 0 2px; font-size: 11.5px; color: var(--mut); font-family: "Geist Mono", ui-monospace, monospace; }
         #sess { font-size: 11.5px; color: var(--mut); font-family: "Geist Mono", ui-monospace, monospace; }
 
         .row { display: flex; gap: 6px; }
         input[type=text] { flex: 1; min-width: 0; padding: 8px 10px; font-size: 12.5px; color: #fff;
                            background: rgba(0,0,0,.4); border: 1px solid var(--hair2); border-radius: 9px; }
-        input[type=text]:focus { outline: none; border-color: #ff6b4a; box-shadow: 0 0 0 3px rgba(255,107,74,.16); }
+        input[type=text]:focus { outline: none; border-color: #53fc18; box-shadow: 0 0 0 3px rgba(83,252,24,.16); }
         /* keycap buttons */
         button.sm { padding: 7px 12px; font-size: 12px; font-weight: 500; color: #2f3031; background: #e6e6e6; border: 0; border-radius: 8px; cursor: pointer;
                     transition: transform .08s, box-shadow .08s;
@@ -1285,17 +1259,17 @@
         .sec { display: flex; justify-content: space-between; align-items: center; margin: 2px 0 8px; font-size: 12.5px; font-weight: 500; }
         #mlist, #dlist { max-height: 300px; overflow: auto; }
         .m { padding: 7px 6px 7px 10px; margin-bottom: 4px; border-radius: 8px; background: rgba(255,255,255,.03); border: 1px solid var(--hair);
-             border-left: 3px solid #ff6b4a; font-size: 12px; cursor: pointer; word-break: break-word; color: rgba(255,255,255,.88); }
-        .m.mention { border-left-color: #ffb347; }
+             border-left: 3px solid #53fc18; font-size: 12px; cursor: pointer; word-break: break-word; color: rgba(255,255,255,.88); }
+        .m.mention { border-left-color: #8dff5e; }
         .m:hover { background: rgba(255,255,255,.07); }
         .m b { color: #fff; }
         .empty { font-size: 12px; color: var(--mut); padding: 12px 0; text-align: center; }
         .d { padding: 9px 10px; margin-bottom: 6px; border-radius: 10px; background: rgba(255,255,255,.03); border: 1px solid var(--hair); font-size: 12px; word-break: break-word; }
-        .d.ready { border-color: rgba(255,107,74,.55); background: linear-gradient(90deg, rgba(255,107,74,.16), rgba(255,47,58,.05)); }
+        .d.ready { border-color: rgba(83,252,24,.55); background: linear-gradient(90deg, rgba(83,252,24,.16), rgba(31,174,89,.05)); }
         .d .bar { height: 5px; margin: 6px 0; background: rgba(255,255,255,.1); border-radius: 3px; overflow: hidden; }
-        .d .bar i { display: block; height: 100%; background: var(--warm); }
+        .d .bar i { display: block; height: 100%; background: var(--kick); }
         .d .sub { color: var(--mut); }
-        .dnote { color: #ffb347; font-size: 12px; padding: 4px 0; }
+        .dnote { color: #53fc18; font-size: 12px; padding: 4px 0; }
       </style>
       <div id="wrap"><button id="fab" title="Kick Companion">K</button><span id="badge" hidden>0</span></div>
       <div id="panel" hidden role="dialog" aria-label="Kick Companion">
@@ -1921,14 +1895,10 @@
     const t = e.composedPath()[0];
     if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
     const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
-    if ('slxi/'.includes(k) && k.length === 1) { bump('key:' + k); crumb('hotkey ' + k); }
+    if ('sli/'.includes(k) && k.length === 1) { bump('key:' + k); crumb('hotkey ' + k); }
     if (k === 's' && mainVideo()) screenshot();
     else if (k === 'l' && mainVideo()) goLive();
-    else if (k === 'x' && pageKind() !== 'home') {
-      S.chat.focusMode = !S.chat.focusMode;
-      saveSettings();
-      toast(S.chat.focusMode ? 'Focus chat on' : 'Focus chat off');
-    } else if (k === 'i') {
+    else if (k === 'i') {
       S.ui.showStats = !S.ui.showStats;
       saveSettings();
     } else if (k === '/' && getChatRoot()) {
@@ -1963,7 +1933,6 @@
     seenUsers.clear();
     twitchSeenUsers.clear();
     diagReset();
-    timeByFp.clear();
     knownCounts = new Map();
     prevCounts = new Map();
     freshQueue = new Map();
@@ -2053,7 +2022,6 @@
         badges: x.badgeLabels.join(' | ') || '-',
         kvx: Array.from(el.classList).filter((c) => c.startsWith('kvx-')).join(' ') || '-',
         why: el.dataset.kvxWhy || '-',
-        time: el.getAttribute('data-kvx-time') || '-',
         height: Math.round(h),
         style: (el.getAttribute('style') || '').slice(0, 90) || '-'
       };
@@ -2076,15 +2044,7 @@
       innerContainer: root && root.firstElementChild
         ? { tag: describeFull(root.firstElementChild), style: (root.firstElementChild.getAttribute('style') || '').slice(0, 120) } : null,
       badgeKinds,
-      hiddenRowsStillTakingSpace: hiddenWithHeight,
-      focusScrollDiagnostics: {
-        focusModeAtSnapshot: !!S.chat.focusMode,
-        totalScrollEvents: focusScrollDiag.events,
-        downwardEvents: focusScrollDiag.down,
-        upwardEvents: focusScrollDiag.up,
-        lastEvent: focusScrollDiag.last,
-        recentEventsWhileFocusActive: focusScrollDiag.samples.slice(-30)
-      }
+      hiddenRowsStillTakingSpace: hiddenWithHeight
     };
     out.rowSamples = perRow.filter((_, i) => i % step === 0).slice(0, 10);
     if (noUserRow) out.noUserRowStructure = noUserRow;
@@ -2099,7 +2059,7 @@
       else ok(rows.length + ' chat rows rendered');
       if (rows.length >= 3) {
         if (withUser / rows.length < 0.8) warn(rows.length - withUser + ' of ' + rows.length + ' rows have no username extracted (see noUserRowStructure)');
-        else ok('Usernames extracted for ' + withUser + ' of ' + rows.length + ' rows' + (systemRows ? ' (' + systemRows + ' system/event row' + (systemRows === 1 ? '' : 's') + ' without a username, kept visible in focus mode)' : ''));
+        else ok('Usernames extracted for ' + withUser + ' of ' + rows.length + ' rows' + (systemRows ? ' (' + systemRows + ' system/event row' + (systemRows === 1 ? '' : 's') + ' without a username)' : ''));
         if (withText / rows.length < 0.9) warn(rows.length - withText + ' of ' + rows.length + ' rows have no message text (emote-only rows: ' + emoteOnly.n + ')');
         else ok('Message text extracted for ' + withText + ' of ' + rows.length + ' rows');
       }
@@ -2109,8 +2069,6 @@
         if ((counters['live:resync'] || 0) > 3) warn('Live detection resynced ' + counters['live:resync'] + ' times (large jumps between passes)');
       }
       if (hiddenWithHeight) warn(hiddenWithHeight + ' hidden rows still occupy height (Kick may override display:none)');
-      if (S.chat.focusMode && focusScrollDiag.samples.some((x) => x.delta > 0))
-        warn('Focus Chat was active during downward chat scroll events; see chat.focusScrollDiagnostics to distinguish scroll movement from filtering');
     }
     if (counters.errors) fail(counters.errors + ' script error(s) were caught (see trail)');
     const avgRow = perf.rows ? perf.total / perf.rows : 0;
@@ -2191,7 +2149,6 @@
       trackedUsers: userLog.size,
       lastFreshAgoS: lastFreshAt ? Math.round((now - lastFreshAt) / 1000) : null,
       searchActive: !!searchQuery,
-      focusMode: !!S.chat.focusMode,
       streamInfo: channelInfo ? { live: channelInfo.live, viewers: channelInfo.viewers, uptime: channelInfo.startedAt ? fmtDur(now - channelInfo.startedAt) : '-' } : 'not fetched (turn on the stats overlay)'
     };
     out.stats = Object.assign({}, stats);
@@ -2260,12 +2217,9 @@
     };
     crumb('settings applied');
     quietUntil = Date.now() + 1500;
-    spam.clear();
     Object.keys(stats).forEach((k) => { stats[k] = 0; });
     document.querySelectorAll(MSG_SEL).forEach((r) => {
       clearEntry(r);
-      delete r.dataset.kvxCounted;
-      delete r.dataset.kvxLead;
     });
     scanChat();
     applyCustomSelectors();
@@ -2273,7 +2227,6 @@
     mountUI();
     mountStats();
     const html = document.documentElement;
-    html.classList.toggle('kvx-ts', !!S.chat.timestamps);
     html.classList.toggle('kvx-compact', !!S.chat.compact);
     html.classList.toggle('kvx-fs', S.chat.fontScale !== 100);
     html.style.setProperty('--kvx-fs', String(S.chat.fontScale / 100));
@@ -2290,39 +2243,12 @@
 
   // The element that holds the rows: the old id if it exists, otherwise the scrolling ancestor of the first row.
   let chatRootCache = null;
-  // Focus-chat scroll diagnostics: record movement while the filter is active, without
-  // capturing message text, usernames, or attempting to alter Kick's scroll behavior.
-  const focusScrollDiag = { events: 0, down: 0, up: 0, last: null, samples: [] };
-  const scrollObserved = new WeakSet();
-  function observeChatScroll(root) {
-    if (!root || scrollObserved.has(root)) return;
-    scrollObserved.add(root);
-    let previousTop = root.scrollTop;
-    root.addEventListener('scroll', () => {
-      const top = root.scrollTop;
-      const delta = Math.round(top - previousTop);
-      previousTop = top;
-      const active = !!S.chat.focusMode;
-      focusScrollDiag.events += 1;
-      if (delta > 0) focusScrollDiag.down += 1;
-      else if (delta < 0) focusScrollDiag.up += 1;
-      const sample = { at: new Date().toISOString(), focusMode: active, delta,
-        top: Math.round(top), height: root.scrollHeight, view: root.clientHeight,
-        atBottom: root.scrollHeight - top - root.clientHeight < 40 };
-      focusScrollDiag.last = sample;
-      if (active) {
-        focusScrollDiag.samples.push(sample);
-        if (focusScrollDiag.samples.length > 30) focusScrollDiag.samples.shift();
-      }
-    }, { passive: true });
-  }
   function getChatRoot() {
     const direct = document.getElementById('chatroom-messages');
-    if (direct) { observeChatScroll(direct); return direct; }
+    if (direct) return direct;
     if (chatRootCache && chatRootCache.isConnected && chatRootCache.querySelector(MSG_SEL)) return chatRootCache;
     const row = document.querySelector(MSG_SEL);
     chatRootCache = row ? (scrollParent(row) || row.parentElement) : null;
-    observeChatScroll(chatRootCache);
     return chatRootCache;
   }
 
@@ -2709,7 +2635,7 @@
 
   /* ---------- Combined chat (optional, off by default) ----------
      One shared feed in Kick's own chat column. Kick's virtualized list stays mounted underneath (invisible, same size), so Kick's own
-     rendering, the extension's filtering / highlighting / Focus Chat / deleted-message handling and the chat input keep working exactly as
+     rendering, the extension's filtering / highlighting / deleted-message handling and the chat input keep working exactly as
      before. The feed shows a copy of every processed Kick row plus the Twitch rows, ordered by true message time: Twitch rows carry
      Twitch's tmi-sent-ts, Kick rows the time they were noticed (Kick exposes no server timestamp in the row). A Twitch row that
      arrives late is inserted in time order, not appended at the bottom.
@@ -2720,7 +2646,7 @@
   let sumEl = null, sumTextEl = null, sumMetaEl = null, sumDetailEl = null, sumHidden = false, sumDetailOpen = false; // (1.12.29) pinned chat summary bar; sumHidden was dropped by the 1.12.37 edit and broke every feed mount in Firefox strict mode (fixed 1.12.38)
   let sumLastAt = 0, sumBusy = false, sumLastLines = []; // last summary time; a summary is already being written
   let feedPending = [], feedIO = null;   // rows waiting to be attached in the next frame; observer that pauses animated emotes outside the view
-  let feedEntries = [];            // sorted by t (true message time): { t, arrival, kind:'kick'|'twitch'|'twitch-sys', node, fp, src, m, seq }
+  let feedEntries = [];            // sorted by t (true message time): { t, arrival, kind:'kick'|'twitch'|'twitch-sys'|'combo', node, fp, src, m, seq }
   let feedSeeding = false, feedSeq = 0, feedDragging = false, feedLastTop = 0, feedPinned = true, feedUnread = 0, feedFlushQueued = false, feedStart = 0, feedFontAt = 0;
   // (1.12.23) True-time ordering: Twitch latency (arrival - tmi-sent-ts), smoothed, for the status line. Kick has no server time.
   let twitchLag = { ema: 0, n: 0, last: 0, max: 0 };
@@ -2732,7 +2658,7 @@
   // panel stops); "last ago" times tell idle chat apart from a stuck feed.
   let feedDiag = null;
   function diagReset() {
-    feedDiag = { startedAt: Date.now(), kickLive: 0, kickLastAt: 0, twitchLive: 0, twitchLastAt: 0, twitchHidden: {}, twitchFirst1: 0, twitchFirst0: 0, twitchFirstMissing: 0, twitchFirstHl: 0, twitchSys: {}, twitchEvents: {}, twitchDeletedMarked: 0, lateInserts: 0, futureClamped: 0, uniKickInTwitch: 0, uniTwitchInKick: 0, uniEmoteFallback: 0, feedDropped: 0, feedTrimmed: 0 };
+    feedDiag = { startedAt: Date.now(), kickLive: 0, kickLastAt: 0, twitchLive: 0, twitchLastAt: 0, twitchHidden: {}, twitchFirst1: 0, twitchFirst0: 0, twitchFirstMissing: 0, twitchFirstHl: 0, twitchSys: {}, twitchEvents: {}, twitchDeletedMarked: 0, lateInserts: 0, futureClamped: 0, uniKickInTwitch: 0, uniTwitchInKick: 0, uniEmoteFallback: 0, feedDropped: 0, feedTrimmed: 0, comboRows: 0 };
   }
   diagReset();
   // (1.12.24) Twitch first-time fallback: users seen on Twitch this session,
@@ -2864,7 +2790,7 @@
     else if (dg.twitchLive === 0 && uptimeS > 30) w.push({ level: 'warn', text: 'Twitch is connected but no Twitch messages have arrived in ' + Math.round(uptimeS) + 's — the Twitch channel may be offline, or its chat is quiet.' });
     if (uptimeS > 60 && (!dg.kickLastAt || Date.now() - dg.kickLastAt > 60000)) w.push({ level: 'warn', text: 'No live Kick messages in over 60s — chat may be quiet, or Kick stopped rendering new rows (scroll the native chat to check).' });
     const hidden = Object.values(dg.twitchHidden || {}).reduce((a, b) => a + b, 0);
-    if (hidden) w.push({ level: 'info', text: hidden + ' Twitch row(s) arrived but were hidden: ' + diagBreakdown(dg.twitchHidden) + ' — check Filters / Focus Chat if the feed looks empty.' });
+    if (hidden) w.push({ level: 'info', text: hidden + ' Twitch row(s) arrived but were hidden: ' + diagBreakdown(dg.twitchHidden) + ' — check Filters if the feed looks empty.' });
     if (d.emoteMap && d.emoteMap.capped) w.push({ level: 'warn', text: 'Emote map capped: ' + d.emoteMap.sent + ' of ' + d.emoteMap.available + ' Twitch/7TV/BTTV/FFZ names sent — some channel emotes will not render in Kick rows.' });
     if (dg.twitchFirstMissing) w.push({ level: 'info', text: dg.twitchFirstMissing + ' Twitch message(s) arrived without a first-msg tag — the session fallback marked first-seen users instead.' });
     if (twitchLag.ema > 2000) w.push({ level: 'warn', text: 'Twitch lag is high (~' + (twitchLag.ema / 1000).toFixed(1) + 's) — rows may slot in late; see Late inserts below.' });
@@ -2873,7 +2799,6 @@
     if (errs.length) w.push({ level: 'warn', text: 'Emote/badge load error: ' + errs[0] });
     if (d.initError) w.push({ level: 'warn', text: 'Setup problem: ' + d.initError });
     if (!S.chat.twitchEvents) w.push({ level: 'info', text: 'Twitch event rows are off — subs, raids and moderation rows will not appear.' });
-    if (S.chat.focusMode) w.push({ level: 'info', text: 'Focus Chat is on — most rows are hidden by design.' });
     if (s === 'connected' && !twitchEmoteMap.size) w.push({ level: 'warn', text: 'No Twitch emote map received yet — unified emotes in Kick rows cannot render.' });
     return w;
   }
@@ -2899,6 +2824,7 @@
         ['Kick live', dg.kickLive + ' · last ' + diagAgo(dg.kickLastAt)],
         ['Twitch live', dg.twitchLive + ' · last ' + diagAgo(dg.twitchLastAt)],
         ['Twitch hidden', diagBreakdown(dg.twitchHidden)],
+        ['Chat speed', feedRate().toFixed(1) + '/s'],
         ['Dropped / trimmed', dg.feedDropped + ' / ' + dg.feedTrimmed],
         ['Unread (scrolled up)', String(feedUnread) + (feedPinned ? ' · pinned to bottom' : ' · scrolled up')],
       ] },
@@ -2925,6 +2851,7 @@
         ['Moderation rows', diagBreakdown(dg.twitchSys)],
         ['Event rows', diagBreakdown(dg.twitchEvents)],
         ['Deleted rows marked', String(dg.twitchDeletedMarked)],
+        ['Combo rows', String(dg.comboRows || 0)],
         ['Room state', d.roomState ? Object.entries(d.roomState).filter(([, v]) => v).map(([k, v]) => k + '=' + v).join(', ') || 'all modes off' : '—'],
       ] },
     ];
@@ -3242,7 +3169,7 @@
   /* ----- Kick rows ----- */
   function kickWrapSync(w, el) {
     w.className = 'kvx-mrow kvx-mrow-kick ' + Array.from(el.classList).filter((c) => c.startsWith('kvx-') && c !== 'kvx-kick-row').join(' ');
-    ['data-kvx', 'data-kvx-count', 'data-kvx-time', 'data-kvx-why'].forEach((a) => {
+    ['data-kvx', 'data-kvx-why'].forEach((a) => {
       const v = el.getAttribute(a);
       if (v === null) w.removeAttribute(a); else w.setAttribute(a, v);
     });
@@ -3475,7 +3402,7 @@
     trMarkBody(entry);
   }
   async function trToggle(entry) {
-    if (!trOn() || !entry || entry.trBusy || entry.kind === 'twitch-sys') return;
+    if (!trOn() || !entry || entry.trBusy || entry.kind === 'twitch-sys' || entry.kind === 'combo') return;
     if (entry.trText) { trRestore(entry); return; }
     const src = trTextOf(entry);
     if (!src.trim()) return;
@@ -3604,7 +3531,7 @@
     w.appendChild(line);
     return w;
   }
-  // Same rules as Kick rows: filters, highlights and Focus Chat (badge names are Twitch's set names).
+  // Same rules as Kick rows: filters and highlights (badge names are Twitch's set names).
   function twitchFlags(m) {
     const text = m.text || '', low = (m.user || '').toLowerCase();
     const names = (m.badges || []).map((b) => b.name).concat((m.unmatchedBadges || []).map((r) => String(r).split('/')[0]));
@@ -3643,7 +3570,6 @@
       if (kw) out.hl.push('keyword');
       if (men) out.hl.push('mention');
     }
-    if (S.chat.focusMode && !(isStreamer || isMod || isVip || isFriend || own || kw || men)) { out.hide = true; out.why = 'focus'; }
     return out;
   }
   function twitchApplyFlags(entry) {
@@ -3662,6 +3588,7 @@
     const firstMsgMissing = m.firstMsg === undefined;
     if (firstMsgMissing) m.firstMsg = !twitchSeenUsers.has(twLow);
     twitchSeenUsers.add(twLow);
+    noteFeedArrival();
     feedSyncFont();
     // (1.12.23, item 4) m.time is now Twitch's tmi-sent-ts, not arrival.
     // Clamp a future-dated message (clock skew) so it cannot sort above live chat.
@@ -3677,6 +3604,8 @@
     const entry = { t, arrival, seq: ++feedSeq, kind: 'twitch', node: twitchNode(m), m, fp: '', src: null };
     twitchApplyFlags(entry);
     trMarkBody(entry);
+    // Combo tracking sees every real message. Filter-hidden rows never feed combos.
+    if (!entry.node.classList.contains('kvx-hidden')) comboTwitch(m);
     if (feedDiag) {
       feedDiag.twitchLive += 1; feedDiag.twitchLastAt = Date.now();
       if (firstMsgMissing) feedDiag.twitchFirstMissing += 1;
@@ -3689,7 +3618,6 @@
       }
     }
     feedInsert(entry);
-    if (!entry.node.classList.contains('kvx-hidden')) comboTwitch(m);
   }
 
   /* ----- Twitch system rows (1.12.23, items 9 + 10) -----
@@ -3697,8 +3625,7 @@
      and events (sub / resub / gift / mystery gift / raid / ritual / Bits badge)
      arrive as kvxMergedTwitchEvent from the background. They are one-line rows,
      collapsed by default: click to expand the full detail (system message,
-     deleted text, counts). They are never hidden by Focus Chat or the word/user
-     filters — like Kick's own system rows, they are about the chat, not a message.
+     deleted text, counts). They are never hidden by the word/user filters — like Kick's own system rows, they are about the chat, not a message.
      A CLEARMSG also marks the deleted Twitch row in the feed (dimmed + a note),
      the same way Kick deletions keep their row with the original text. */
   function twitchSysNode(ev) {
@@ -3749,10 +3676,14 @@
 
   /* ----- Emote combo: the same emote from enough different people in a short time -----
      Emotes are matched by name (Kick, 7TV and Twitch together). A person is the lower-cased user name and counts once per combo.
-     Before a combo: needs `minUsers` different people inside `windowSec`. During a combo: only people not yet counted raise the
-     counter, and each of them restarts the `endSec` countdown. When it runs out the badge shows its final count and fades. */
+     Before a combo: needs 10 different people inside 2 seconds (hard-coded). During a combo: only people not yet counted raise the
+     counter, and each of them restarts the 5-second countdown. When it runs out the badge shows its final count and fades, and one
+     row is added to the combined feed with the emote, its name and the final count. */
   /* combo:begin */
   const COMBO_MAX_BADGES = 3;
+  const COMBO_MIN_USERS = 10; // (1.1.0) hard-coded: 10 different people inside 2 s, 5 s end countdown
+  const COMBO_WINDOW_MS = 2000;
+  const COMBO_END_MS = 5000;
   const COMBO_SLACK = 3000;      // Kick rows can be scanned up to ~2.5 s after they arrived (7TV draws late); events keep their arrival time
   const COMBO_MILES = [10, 25, 50, 100];
   const COMBO_SPARKS = [2, 5, 8, 12];   // ambient particles around the emote per tier
@@ -3761,8 +3692,7 @@
   let comboStack = null, comboTimer = 0;
   const comboCfg = () => {
     const c = (S && S.combo) || {};
-    const num = (v, d, lo, hi) => { v = Number(v); return Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d; };
-    return { on: c.enabled !== false, min: Math.round(num(c.minUsers, 7, 2, 50)), win: num(c.windowSec, 2, 1, 10) * 1000, end: num(c.endSec, 5, 2, 30) * 1000 };
+    return { on: c.enabled !== false, min: COMBO_MIN_USERS, win: COMBO_WINDOW_MS, end: COMBO_END_MS };
   };
   function comboTier(n) { return n >= 50 ? 4 : n >= 30 ? 3 : n >= 15 ? 2 : 1; }
   function comboEnsureStack() {
@@ -3851,11 +3781,34 @@
   function comboEnd(c, quick) {
     c.active = false;
     const b = c.badge; c.badge = null;
+    if (!quick) comboFeedRow(c); // a finished combo leaves one row in the feed (not when evicted by a newer combo)
     comboMap.delete(c.name);
     if (!b) return;
     b.el.classList.add(quick ? 'kvx-combo-gone' : 'kvx-combo-out');
     b.bar.style.animation = 'none';
     setTimeout(() => { if (b.el.parentNode) b.el.remove(); }, quick ? 250 : 900);
+  }
+  // (1.1.0) A finished combo leaves one row in the combined feed: the emote,
+  // its name and the final count. It is a system row, not a message: it is never
+  // hidden by filters, never translated, never counted as a message, and never
+  // feeds combo tracking (comboKick/comboTwitch only run on kick/twitch entries).
+  // It slots into time order through feedInsert like any other row.
+  function comboFeedRow(c) {
+    if (!S.chat.combinedTwitchChat || !feedEl || !feedEl.isConnected || !c || !c.count) return;
+    const w = document.createElement('div');
+    w.className = 'kvx-mrow kvx-mrow-sys kvx-mrow-combo';
+    w.setAttribute('data-kvx', '1');
+    const line = document.createElement('div'); line.className = 'kvx-tw-line';
+    if (c.url) { const im = document.createElement('img'); im.className = 'kvx-combo-row-emote'; im.src = c.url; im.alt = c.name; im.loading = 'lazy'; line.appendChild(im); }
+    const kind = document.createElement('span'); kind.className = 'kvx-sys-kind'; kind.textContent = 'Combo'; line.appendChild(kind);
+    const t = document.createElement('span'); t.className = 'kvx-sys-text';
+    t.textContent = c.name + ' combo \u00d7' + c.count;
+    line.appendChild(t);
+    w.appendChild(line);
+    const now = Date.now();
+    const entry = { t: now, arrival: now, seq: ++feedSeq, kind: 'combo', node: w, fp: '', src: null };
+    feedInsert(entry);
+    if (feedDiag) feedDiag.comboRows = (feedDiag.comboRows || 0) + 1;
   }
   function comboTick() {
     const cfg = comboCfg(), now = Date.now();
@@ -4045,8 +3998,8 @@
     if (mounted && (mergedStartedFor !== ch || mergedStartedTwitch !== ov)) {
       mergedStartedFor = ch; mergedStartedTwitch = ov; mergedDiagnostics = null; mergedConn = { state: 'connecting', error: '', login: '' };
       twitchSeenUsers.clear(); diagReset(); // new Twitch channel: first-seen fallback and diagnostics start over
-      feedEntries.filter((e) => e.kind === 'twitch' || e.kind === 'twitch-sys').forEach((e) => feedDrop(e));
-      feedEntries = feedEntries.filter((e) => e.kind !== 'twitch' && e.kind !== 'twitch-sys');
+      feedEntries.filter((e) => e.kind === 'twitch' || e.kind === 'twitch-sys' || e.kind === 'combo').forEach((e) => feedDrop(e));
+      feedEntries = feedEntries.filter((e) => e.kind !== 'twitch' && e.kind !== 'twitch-sys' && e.kind !== 'combo');
       try { api.runtime.sendMessage({ type: 'kvxMergedTwitchStart', channel: ch, twitch: ov }); }
       catch (e) { mergedConn = { state: 'error', error: 'Extension messaging failed: ' + (e.message || e), login: '' }; }
     }
@@ -4146,7 +4099,7 @@
         crumb('page changed to ' + hrefShape(location.href));
         resetSession();
         clearMentions();
-        spam.clear();
+        feedRateTimes.length = 0;
         scheduleClutter();
         scheduleDiagnose();
       }

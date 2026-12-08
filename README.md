@@ -7,10 +7,9 @@ A Firefox extension for [kick.com](https://kick.com). Get it from
 Firefox Add-ons (link coming soon — the listing is being prepared).
 
 It works for any channel. If a streamer is live on both Kick and Twitch,
-both chats show up together in one feed — for example, asmongold's Kick
-chat and zackrawrr's Twitch chat.
+both chats show up together in one feed.
 
-## Features
+## What it does
 
 - **Combined Kick + Twitch chat.** Both chats in a single feed, ordered by
   true message time, with a latency indicator. A small Twitch logo is the
@@ -25,7 +24,9 @@ chat and zackrawrr's Twitch chat.
   again for the original. Only the messages you tap are sent.
 - **First-time chatter highlights** on Twitch, plus moderation and event
   rows for timeouts, bans, deletions, subs, gifts and raids.
-- **A cleaner player** with stall recovery, clutter hiding, focus mode,
+- **Emote combos.** When 10 people send the same emote in 2 seconds, a combo
+  badge pops up — and when it ends, the result stays in the feed as one row.
+- **A cleaner player** with stall recovery, clutter hiding,
   font scaling and combo detection.
 - **Built-in diagnostics**, so you can see exactly what's working and
   what isn't.
@@ -72,6 +73,10 @@ mapping in Options.
 Yes, it's off by default. Add a free Gemini key and it uses AI; without
 one, the summary is written locally on your device and nothing leaves it.
 
+## Screenshots
+
+*(Add 5–6 screenshots here before sharing: the combined feed, the summary
+bar, a translation, the diagnostics panel, the K panel.)*
 
 ## License
 
