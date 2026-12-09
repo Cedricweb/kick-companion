@@ -44,7 +44,7 @@ It does not currently run on Edge, Opera or Brave.
 
 ## Setup
 
-Install the extension, open any Kick channel, and click the **K** button in
+Install the extension on firefox or chrome, open any Kick channel, and click the **K** button in
 the top navigation to open the settings panel. Combined chat is off by
 default — turn it on in the panel or in Options.
 
@@ -53,16 +53,6 @@ default — turn it on in the panel or in Options.
 it in Options. Without a key, the summary is written locally on your
 device.
 
-## Privacy
-
-Your chats stay yours. Chat text only goes to Google (Gemini summary, and
-only with a key you set) or to MyMemory (translation, and only for messages
-you tap). The extension connects to Twitch chat anonymously for the combined
-feed — no Twitch account needed. No analytics, no tracking, no ads, no
-account. See [PRIVACY.md](PRIVACY.md) for the full policy.
-
-Kick Companion is not affiliated with, endorsed by, or sponsored by Kick
-or Twitch.
 
 ## FAQ
 
@@ -97,13 +87,27 @@ Open an issue and paste a diagnostics report: click the ⓘ button in the
 feed, hit Copy, and paste it into the issue. Your Gemini key is never
 included in the report.
 
-## License
-
-MIT — see [LICENSE](LICENSE).
-
 ## Screenshots
 
 ![Combined Kick and Twitch chat](screenshots/combined_chat.png)
 ![Live chat summary](screenshots/summary.png)
 ![Tap-to-translate](screenshots/translate.png)
 ![Settings](screenshots/settings.png)
+
+
+
+## Privacy
+
+Your chats stay yours. Chat text only goes to Google (Gemini summary, and
+only with a key you set) or to MyMemory (translation, and only for messages
+you tap). The extension connects to Twitch chat anonymously for the combined
+feed — no Twitch account needed. No analytics, no tracking, no ads, no
+account. See [PRIVACY.md](PRIVACY.md) for the full policy.
+
+Kick Companion is not affiliated with, endorsed by, or sponsored by Kick
+or Twitch.
+
+
+## License
+
+MIT — see [LICENSE](LICENSE).
