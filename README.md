@@ -57,27 +57,33 @@ device.
 ## FAQ
 
 **Can I see Twitch chat while watching Kick?**
+
 Yes — that's the whole point. Turn it on in the K panel and Twitch chat
 shows up in the same feed as Kick chat, in true message-time order.
 
 **Does it work with 7TV, BTTV and FFZ?**
+
 Yes, all three. Their emotes work in both chats, including Kick's own
 built-in ones.
 
 **Do I need a Twitch account?**
+
 No. It connects to Twitch chat anonymously, so there's nothing to log
 into.
 
 **Does it work for any streamer?**
+
 Yes, any Kick channel. Same name on Twitch and it just works. Different
 name — like Kick asmongold and Twitch zackrawrr — and you can set that
 mapping in Options.
 
 **Is the AI summary optional?**
+
 Yes, it's off by default. Add a free Gemini key and it uses AI; without
 one, the summary is written locally on your device and nothing leaves it.
 
 **Does it work on mobile?**
+
 On Firefox for Android, yes. Chrome on Android doesn't support extensions,
 and neither does Safari on iPhone.
 
