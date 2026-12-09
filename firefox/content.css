@@ -173,8 +173,13 @@
 .kvx-native-under { visibility: hidden !important; pointer-events: none !important; }
 #kvx-feed { position: absolute; inset: 0; z-index: 2; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-width: thin; background: inherit; }
 #kvx-feed .kvx-feed-list { display: flex; flex-direction: column; justify-content: flex-end; min-height: 100%; padding: 4px 0; }
-#kvx-feed .kvx-mrow { flex: 0 0 auto; position: relative; contain: layout paint style; max-height: 11em; overflow: hidden; overflow-wrap: anywhere; word-break: break-word; }
+#kvx-feed .kvx-mrow { flex: 0 0 auto; position: relative; contain: layout paint style; max-height: 11rem; overflow: hidden; overflow-wrap: anywhere; word-break: break-word; } /* (1.2.1) 11rem, not 11em: rem is relative to the root font-size, so a collapsed feed font-size can never cap every row's content height to ~0 the way 11em did in the 2026-12-09 live collapse (font ~0px -> 11em ~ 0 -> Twitch rows 8px, Kick rows 0px). */
 #kvx-feed .kvx-mrow.kvx-expanded { max-height: none; }
+/* (1.2.1) Repeat collapse: the live count pill on a group row. Absolute,
+   so updating the count never reflows the row or moves other rows; the
+   row itself is a normal .kvx-mrow, so the blank guard sees a normal
+   height. pointer-events none, so taps still reach the row (translate). */
+#kvx-feed .kvx-repeat-badge { position: absolute; top: 50%; right: 10px; transform: translateY(-50%); z-index: 1; padding: 1px 8px; border-radius: 10px; font: 700 12px/1.5 system-ui, sans-serif; color: #53fc18; background: rgba(24, 24, 27, .88); border: 1px solid rgba(83, 252, 24, .45); pointer-events: none; white-space: nowrap; }
 #kvx-feed .kvx-mrow-kick span, #kvx-feed .kvx-mrow-kick button { overflow-wrap: anywhere; min-width: 0; }
 #kvx-feed .kvx-mrow-kick img { max-width: 100%; }
 #kvx-feed .kvx-feed-status { position: sticky; top: 0; z-index: 3; display: none; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 10px; font: 11px/1.35 system-ui, sans-serif; background: rgba(24, 24, 27, .94); color: #adadb8; }

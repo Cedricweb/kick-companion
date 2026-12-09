@@ -30,7 +30,8 @@ const KVX_DEFAULTS = {
     combinedTwitchChat: false,
     twitchChannels: [],
     twitchEvents: true,
-    twitchColorblind: false
+    twitchColorblind: false,
+    collapseRepeats: true // (1.2.1) collapse identical messages (5+ in 10s) into one row with a count
   },
   combo: {
     enabled: true

@@ -955,6 +955,7 @@
       ['chat.twitchEvents', 'Twitch event rows', 'Subs, gifts, raids and moderation in the combined feed'],
       ['chat.twitchColorblind', 'Colour-blind-safe Twitch names', 'High-contrast name palette and underlined names on Twitch rows'],
       ['combo.enabled', 'Emote combo', 'Combined chat: combo badge when 10 people send the same emote in 2 seconds'],
+      ['chat.collapseRepeats', 'Collapse repeated messages', 'Same message 5+ times in 10s shows once with a count'],
       ['translate.enabled', 'Tap to translate', 'Tap a message in the combined feed to translate it to English; tap again for the original (free, no key)'],
       ['summary.enabled', 'Chat summary', 'Pinned AI summary of the mood, topics and repeated questions in chat, refreshed every 2 min']
     ]],
@@ -3116,6 +3117,22 @@
      (green K, same size and spot as the Twitch logo) and data-kvx-platform="kick", so you can tell at a glance which chat a message came from.
      No text label, no edge or tint on either. */
   const FEED_MAX = 500;           // newest rows kept in the shared feed (older ones are removed from the page)
+  // (1.2.1) Collapse repeated messages: in fast chat the same emote or
+  // copypasta from hundreds of people drowns the feed, so identical live
+  // messages collapse into one row with a live count ("× N") instead of
+  // N rows. REPEAT_MIN identical messages arriving inside
+  // REPEAT_WINDOW_MS form a group; the group stays open REPEAT_OPEN_MS
+  // from the first message, then closes with its final count and a later
+  // wave forms a new group. 5-in-10s is ~0.5/s of identical text: a flood
+  // hits it in under a second, while slow chat (two people saying "lol")
+  // never does. Grouping is per exact normalised text, ACROSS platforms:
+  // a Kick "KEKW" and a Twitch "KEKW" are the same spam to the reader.
+  const REPEAT_MIN = 5;
+  const REPEAT_WINDOW_MS = 10000;
+  const REPEAT_OPEN_MS = 30000;
+  let repeatRecent = new Map(); // repeat key -> groupable entries arrived inside the window, oldest first
+  let repeatGroups = new Map(); // repeat key -> open group { key, firstT, count, entry, members, closed }
+  let repeatByMsgId = new Map(); // Twitch message id -> grouped member entry (so a delete can decrement its group)
   let feedEl = null, feedList = null, feedStatusEl = null, feedPill = null, feedRoot = null, feedParent = null, feedResize = null;
   let feedDiagEl = null, feedDiagBtn = null, feedRetryBtn = null, feedDiagOpen = false; // (1.12.25) in-feed diagnostics panel
   let sumEl = null, sumTextEl = null, sumMetaEl = null, sumDetailEl = null, sumHidden = false, sumDetailOpen = false; // (1.12.29) pinned chat summary bar; sumHidden was dropped by the 1.12.37 edit and broke every feed mount in Firefox strict mode (fixed 1.12.38)
@@ -3134,7 +3151,7 @@
   // panel stops); "last ago" times tell idle chat apart from a stuck feed.
   let feedDiag = null;
   function diagReset() {
-    feedDiag = { startedAt: Date.now(), kickLive: 0, kickLastAt: 0, twitchLive: 0, twitchLastAt: 0, twitchHidden: {}, twitchFirst1: 0, twitchFirst0: 0, twitchFirstMissing: 0, twitchFirstHl: 0, twitchSys: {}, twitchEvents: {}, twitchDeletedMarked: 0, lateInserts: 0, futureClamped: 0, uniKickInTwitch: 0, uniTwitchInKick: 0, uniEmoteFallback: 0, feedDropped: 0, feedTrimmed: 0, comboRows: 0, blankRecovered: 0, blankLastAt: 0, blankKind: '', blankMaxH: 0, blankPinned: false, blankCollapsedCount: 0, blankLastCollapsedAt: 0, blankLastEscalationAt: 0, blankClampCount: 0, blankRealRecovered: 0, blankRealKind: '', blankRealLastAt: 0, blankRealMaxH: 0, blankRealPinned: false };
+    feedDiag = { startedAt: Date.now(), kickLive: 0, kickLastAt: 0, twitchLive: 0, twitchLastAt: 0, twitchHidden: {}, twitchFirst1: 0, twitchFirst0: 0, twitchFirstMissing: 0, twitchFirstHl: 0, twitchSys: {}, twitchEvents: {}, twitchDeletedMarked: 0, lateInserts: 0, futureClamped: 0, uniKickInTwitch: 0, uniTwitchInKick: 0, uniEmoteFallback: 0, feedDropped: 0, feedTrimmed: 0, comboRows: 0, blankRecovered: 0, blankLastAt: 0, blankKind: '', blankMaxH: 0, blankPinned: false, blankCollapsedCount: 0, blankLastCollapsedAt: 0, blankLastEscalationAt: 0, blankClampCount: 0, blankRealRecovered: 0, blankRealKind: '', blankRealLastAt: 0, blankRealMaxH: 0, blankRealPinned: false, blankFontRejected: 0, blankFontLastBad: '', blankFontReset: 0, repeatGroupsFormed: 0, repeatCollapsed: 0 };
   }
   diagReset();
   // (1.12.24) Twitch first-time fallback: users seen on Twitch this session,
@@ -3307,34 +3324,114 @@
       return;
     }
     // (d) Collapsed rows: rows intersect the viewport but the tallest is
-    // under 12px. Scrolling cannot fix this — force a layout reflow, and
-    // if pinned re-seek the live edge. Unpinned: leave scrollTop alone.
+    // under 12px. Scrolling cannot fix this — the collapse is a font-size
+    // collapse (see feedSyncFont), so reset the font to the last known-good
+    // size FIRST, then force a layout reflow, and verify the reflow worked
+    // before calling it a recovery. The old code only toggled display and
+    // then called feedSyncFont(), which re-applied the poisoned size — so
+    // the recovery never held (live 2026-12-09: 9 collapses in 3 minutes).
+    // Unpinned: leave scrollTop alone.
     if (st.maxH < 12) {
       const now = Date.now();
       if (feedDiag && now - (feedDiag.blankLastCollapsedAt || 0) < 5000) return;
+      feedEl.style.fontSize = feedFontGood || FEED_FONT_DEFAULT;
+      feedFontAt = 0; // let the next feedSyncFont re-sample (clamped) instead of trusting the poisoned size
+      if (feedDiag) feedDiag.blankFontReset = (feedDiag.blankFontReset || 0) + 1;
       feedList.style.display = 'none';
       void feedList.offsetHeight; // force reflow
       feedList.style.display = '';
       feedSyncFont();
       if (feedDiag) { feedDiag.blankLastCollapsedAt = now; feedDiag.blankCollapsedCount = (feedDiag.blankCollapsedCount || 0) + 1; }
+      // Verify: re-measure after the reflow. If the rows are still
+      // collapsed, the font reset did not take — do not pretend it did:
+      // escalate immediately (no waiting for 3 collapses) and rebuild the
+      // visible rows from their source data.
+      const st2 = feedViewportStats();
+      if (st2 && st2.laidOut && st2.maxH < 12) {
+        feedRebuildVisibleRows();
+        if (feedDiag) feedDiag.blankLastEscalationAt = now;
+      }
       mark('collapsed', st.maxH);
-      // Escalation: after 3 collapsed recoveries the clones themselves
-      // may be stale — re-clone the visible Kick rows from the native list.
+      // Escalation: after 3 collapsed recoveries the rows themselves may
+      // be stale — rebuild the visible rows from their source data. The
+      // old escalation re-cloned Kick rows only, but the live collapse was
+      // mostly Twitch rows (303/440), which it never touched.
       if (feedDiag && feedDiag.blankCollapsedCount >= 3 && now - (feedDiag.blankLastEscalationAt || 0) > 10000) {
         feedDiag.blankLastEscalationAt = now;
-        feedEntries.forEach((e) => { if (e.kind === 'kick' && e.src && e.src.isConnected) kickRefresh(e, e.src); });
+        feedRebuildVisibleRows();
       }
       if (feedPinned) feedEl.scrollTop = feedEl.scrollHeight;
       feedQueueFlush();
     }
   }
 
+  // (1.2.1) Rebuild the rows currently in view from their source data:
+  // Kick rows re-cloned from the native list (kickRefresh), Twitch rows
+  // rebuilt from the stored message (twitchNode + flags + translation
+  // state). Used by the blank guard when a collapse survives a font reset
+  // + reflow — the attached nodes themselves are stale, so refreshing the
+  // font is not enough. The entry objects (and their order) are kept;
+  // only the DOM node is swapped in place, so no message is lost or
+  // duplicated.
+  function feedRebuildVisibleRows() {
+    if (!feedEl || !feedList) return;
+    const top = feedEl.scrollTop || 0, bottom = top + (feedEl.clientHeight || 0);
+    feedEntries.forEach((e) => {
+      if (!e.attached || !e.node || e.dead) return;
+      const t = e.node.offsetTop, b = t + (e.node.offsetHeight || 0);
+      if (b <= top || t >= bottom) return; // only the rows in view
+      if (e.kind === 'kick' && e.src && e.src.isConnected) { kickRefresh(e, e.src); return; }
+      if (e.kind === 'twitch' && e.m) {
+        const wasOff = !!e.node.__kvxOff;
+        const fresh = twitchNode(e.m);
+        if (feedIO) feedIO.unobserve(e.node);
+        e.node.replaceWith(fresh);
+        e.node = fresh;
+        twitchApplyFlags(e);
+        if (e.trText) trApplyTranslated(e); else trMarkBody(e);
+        if (wasOff) rowActive(fresh, false);
+        if (feedIO) feedIO.observe(fresh);
+        repeatBadgeSync(e); // (1.2.1) the rebuild replaced the node: put the repeat-count badge back
+      }
+    });
+  }
+
+  // (1.2.1) Feed font-size guard: Kick's chat font sizes live in this
+  // range; anything outside it (0px, empty, absurd) is a poisoned sample
+  // from the live DOM, never a real chat size. FEED_FONT_DEFAULT is Kick's
+  // default chat size, used until a good sample is seen.
+  const FEED_FONT_MIN_PX = 10, FEED_FONT_MAX_PX = 24, FEED_FONT_DEFAULT = '13px';
+  let feedFontGood = ''; // last sampled size inside the sane range
+
   function feedSyncFont() {
     if (!feedEl || Date.now() - feedFontAt < 2000) return;
     feedFontAt = Date.now();
     const sample = feedRoot && feedRoot.querySelector('span[class*="leading-"]');
     const cs = getComputedStyle(sample || feedRoot || document.body);
-    feedEl.style.fontSize = cs.fontSize; feedEl.style.fontFamily = cs.fontFamily; feedEl.style.color = cs.color;
+    // (1.2.1) Never adopt a poisoned font size. The size is sampled from
+    // Kick's live DOM, and the live 2026-12-09 Firefox report proved that
+    // sample can come back ~0px (a font-size:0 ancestor in the live page):
+    // with .kvx-mrow { max-height: 11em } that caps every row's content
+    // height to ~0, so Twitch rows render as 8px padding bands, Kick rows
+    // as 0px, and the feed goes black — reproduced exactly in a real
+    // browser (font 0px -> Twitch 8px, Kick 0px, avg 5.1px, matching the
+    // live maxRowH 8 / ~6px avg). The old code applied the sample blindly,
+    // and the guard's recovery called feedSyncFont() again, so the poisoned
+    // size was re-applied on every Twitch message and no recovery could
+    // hold (9 collapses in 3 minutes). A sample outside the sane chat
+    // range [10px, 24px] is rejected: the last good size stays, and the
+    // rejection is counted so a future report shows the poisoning attempt
+    // instead of a silent collapse.
+    const px = parseFloat(cs.fontSize);
+    if (Number.isFinite(px) && px >= FEED_FONT_MIN_PX && px <= FEED_FONT_MAX_PX) {
+      feedFontGood = cs.fontSize;
+      feedEl.style.fontSize = cs.fontSize;
+    } else {
+      if (feedDiag) { feedDiag.blankFontRejected = (feedDiag.blankFontRejected || 0) + 1; feedDiag.blankFontLastBad = cs.fontSize || '(empty)'; }
+      feedEl.style.fontSize = feedFontGood || FEED_FONT_DEFAULT;
+      if (!feedFontGood) feedFontGood = FEED_FONT_DEFAULT;
+    }
+    feedEl.style.fontFamily = cs.fontFamily; feedEl.style.color = cs.color;
   }
 
   function setFeedStatus() {
@@ -3421,7 +3518,8 @@
         ['Chat speed', feedRate().toFixed(1) + '/s'],
         ['Dropped / trimmed', dg.feedDropped + ' / ' + dg.feedTrimmed],
         ['Unread (scrolled up)', String(feedUnread) + (feedPinned ? ' · pinned to bottom' : ' · scrolled up')],
-        ['Blank guard', (dg.blankRecovered || 0) + ' recoveries' + (dg.blankRecovered ? ' · last ' + diagAgo(dg.blankLastAt) + ' (' + (dg.blankKind || '?') + (dg.blankPinned ? ', pinned' : ', scrolled up') + ', tallest row ' + (dg.blankMaxH || 0) + 'px)' : ' · none yet') + ((dg.blankClampCount || 0) ? ' · clamp adjustments: ' + dg.blankClampCount : '')],
+        ['Repeated messages', (dg.repeatGroupsFormed || 0) + ' groups formed · ' + (dg.repeatCollapsed || 0) + ' messages folded into groups · ' + repeatGroups.size + ' open now' + (repeatOn() ? '' : ' · off (setting)')],
+        ['Blank guard', (dg.blankRecovered || 0) + ' recoveries' + (dg.blankRecovered ? ' · last ' + diagAgo(dg.blankLastAt) + ' (' + (dg.blankKind || '?') + (dg.blankPinned ? ', pinned' : ', scrolled up') + ', tallest row ' + (dg.blankMaxH || 0) + 'px)' : ' · none yet') + ((dg.blankClampCount || 0) ? ' · clamp adjustments: ' + dg.blankClampCount : '') + ((dg.blankFontRejected || 0) ? ' · bad font samples rejected: ' + dg.blankFontRejected + (dg.blankFontLastBad ? ' (last: ' + dg.blankFontLastBad + ')' : '') : '') + ((dg.blankFontReset || 0) ? ' · font resets: ' + dg.blankFontReset : '')],
         ['Feed scroll', (() => { const st = feedViewportStats(); return st ? 'top ' + st.top + ' / height ' + st.height + ' · view ' + st.viewH + ' · rows in view ' + st.inView + ' · tallest ' + st.maxH + 'px' : '—'; })()],
       ] },
       { sec: 'First-time chatters (Twitch only)', rows: [
@@ -3540,7 +3638,11 @@
       if (!e || (e.kind !== 'kick' && e.kind !== 'twitch') || !e.t || e.t < since) continue;
       const t = String(e.text || '').replace(/\s+/g, ' ').trim();
       if (!t || t.startsWith('!')) continue;
-      lines.push(t); n++;
+      // (1.2.1) a group row stands for every copy folded into it: count
+      // it up to the de-duplication cap (3) below, so the topics, the AI
+      // prompt and the detail panel see the same shape as before grouping.
+      const reps = Math.min(repeatMessageCount(e), 3);
+      for (let k = 0; k < reps && n < 250; k++) { lines.push(t); n++; }
     }
     lines.reverse();
     const seen = new Map(); // the same spam line over and over drowns the topics: keep at most 3 of each
@@ -3582,7 +3684,12 @@
         if (!e || (e.kind !== 'kick' && e.kind !== 'twitch') || !e.t || e.t < since) continue;
         const tt = String(e.text || '').replace(/\s+/g, ' ').trim();
         if (!tt || tt.startsWith('!')) continue;
-        rawLines.push(tt);
+        // (1.2.1) the raw window counts real messages, so a group row
+        // stands for every copy folded into it — otherwise a KEKW storm
+        // would read as a single KEKW and the top-emote / repeated-
+        // question counts would be wrong.
+        const reps = repeatMessageCount(e);
+        for (let k = 0; k < reps && rawLines.length < 1000; k++) rawLines.push(tt);
       }
     }
     const pace = rawLines.length > 60 ? 'very fast' : rawLines.length > 24 ? 'fast' : rawLines.length > 6 ? 'steady' : 'quiet';
@@ -3771,17 +3878,20 @@
     sumRateBaseline = sumRateBaseline ? sumRateBaseline * 0.95 + rate * 0.05 : rate;
     if (rate >= SUMMARY_SPIKE_MIN_RATE && rate >= SUMMARY_SPIKE_RATIO * sumRateBaseline
       && Date.now() - sumLastAt >= SUMMARY_SPIKE_MIN_GAP_MS && Date.now() - sumLastSpikeAt >= SUMMARY_SPIKE_COOLDOWN_MS) {
-      const fresh = feedEntries.filter((e) => e.t && e.t > sumLastAt).length;
+      // (1.2.1) fresh counts messages, not rows: a burst folded into one
+      // group row still counts as a burst, so a spike still refreshes.
+      const fresh = feedEntries.reduce((n, e) => n + (e.t && e.t > sumLastAt ? repeatMessageCount(e) : 0), 0);
       if (fresh >= SUMMARY_MIN_LINES) { sumLastSpikeAt = Date.now(); summaryRun(false); return; }
     }
     if (Date.now() - sumLastAt >= SUMMARY_EVERY_MS) {
-      const fresh = feedEntries.filter((e) => e.t && e.t > sumLastAt).length;
+      const fresh = feedEntries.reduce((n, e) => n + (e.t && e.t > sumLastAt ? repeatMessageCount(e) : 0), 0);
       if (fresh >= SUMMARY_MIN_LINES) summaryRun(false);
     }
   }
 
   function feedDrop(old) {
     old.dead = true;
+    if (old.group && old.group.entry === old) repeatCloseGroup(old.group); // the group row left the feed (500-cap trim): the group closes
     if (feedDiag) feedDiag.feedDropped += 1;
     if (feedIO && old.attached) feedIO.unobserve(old.node);
     old.node.remove();
@@ -3801,6 +3911,196 @@
     if (arr >= Date.now() - 2000) { if (!feedPinned) feedUnread += 1; }
     while (feedEntries.length > FEED_MAX) { if (feedDiag) feedDiag.feedTrimmed += 1; feedDrop(feedEntries.shift()); }
     feedQueueFlush();
+  }
+  /* ----- Collapse repeated messages (1.2.1) -----
+     In fast chat the same emote or copypasta from hundreds of people
+     drowns the feed, so identical live messages collapse into one row
+     with a live count ("× N") instead of N rows. This replaces the old
+     collapse-spam (removed in 1.1.0 for hiding messages people wanted
+     to see): it only ever collapses TRUE repeats — identical text after
+     normalising case and whitespace — and never swallows distinct
+     messages, mentions of you, translated rows, or system/combo rows.
+     - The first messages show normally, then collapse retroactively
+       into one row when the threshold is hit; nothing is held back, so
+       no message is ever delayed waiting to be grouped.
+     - A group counts as ONE row toward the 500-row cap. Members keep
+       their (detached) nodes while grouped, so turning the setting off
+       dissolves groups back into individual rows.
+     - The group row keeps the first message's node, platform logo and
+       time position; the count badge is an absolutely-positioned pill,
+       so updating it never reflows the row. */
+  const repeatOn = () => !!(S.chat && S.chat.collapseRepeats);
+  const repeatKeyOf = (text) => feedNorm(text).toLowerCase();
+  // How many chat messages one feed entry stands for: a group row stands
+  // for every copy folded into it. The summary and the spike detector
+  // count messages, not rows, so a collapsed burst still reads as a
+  // burst. (1.2.1)
+  function repeatMessageCount(e) { return (e && e.group) ? e.group.count : 1; }
+  function repeatEligible(entry, text, user) {
+    if (!repeatOn()) return false;
+    if (!entry || !entry.live) return false; // backlog rows are history, not a live wave
+    if (entry.kind !== 'kick' && entry.kind !== 'twitch') return false; // no system/combo rows
+    if (entry.trText) return false; // a row you translated keeps its own row
+    if (entry.node && entry.node.classList && entry.node.classList.contains('kvx-hidden')) return false; // filtered out already
+    if (entry.src && entry.src.classList && entry.src.classList.contains('kvx-hidden')) return false;
+    // a message @mentioning you is never swallowed into a group
+    if (rules.mention && rules.mention.test(text || '') && (user || '').toLowerCase() !== myNameNow().toLowerCase()) return false;
+    return true;
+  }
+  function repeatBadgeSync(entry) {
+    // (Re)attach the count badge to a group row's node. kickRefresh
+    // replaces the row's children and the blank-guard rebuild replaces
+    // Twitch nodes outright, so the badge is re-applied after both.
+    if (!entry || !entry.group || !entry.node) return;
+    const g = entry.group;
+    let b = entry.node.querySelector(':scope > .kvx-repeat-badge');
+    if (!b) { b = document.createElement('span'); b.className = 'kvx-repeat-badge'; entry.node.appendChild(b); }
+    b.textContent = '× ' + g.count;
+    b.title = g.count + ' identical messages';
+    b.style.display = g.count > 1 ? '' : 'none';
+  }
+  function repeatCloseGroup(g) {
+    if (!g || g.closed) return;
+    g.closed = true;
+    repeatGroups.delete(g.key);
+    if (g.members) g.members.forEach((e) => { if (e.m && e.m.id) repeatByMsgId.delete(e.m.id); });
+    g.members = [];
+  }
+  function repeatAddMember(g, entry) {
+    // A new identical message while the group is open: count it in
+    // place. No new row, no re-animation — only the badge text
+    // changes, which cannot reflow anything (absolute pill).
+    g.members.push(entry);
+    entry.group = g;
+    if (entry.m && entry.m.id) repeatByMsgId.set(entry.m.id, entry);
+    g.count += 1;
+    if (feedDiag) feedDiag.repeatCollapsed = (feedDiag.repeatCollapsed || 0) + 1;
+    repeatBadgeSync(g.entry);
+  }
+  function repeatRemoveMember(e) {
+    // Take a member's row out of the feed WITHOUT counting it as
+    // dropped/trimmed (it is folded into its group, not lost) and WITHOUT
+    // dropping the feedSrc mapping: the native Kick row still shows this
+    // message, and a re-render must find this (grouped) entry instead of
+    // mirroring it a second time.
+    e.dead = true;
+    if (feedIO && e.attached) feedIO.unobserve(e.node);
+    if (e.node) e.node.remove();
+    e.attached = false;
+    const i = feedEntries.indexOf(e);
+    if (i >= 0) feedEntries.splice(i, 1);
+  }
+  function repeatFormGroup(key, members) {
+    const first = members[0];
+    const g = { key, firstT: first.repeatAt, count: members.length, entry: first, members: members.slice(), closed: false };
+    members.forEach((e) => { e.group = g; if (e.m && e.m.id) repeatByMsgId.set(e.m.id, e); });
+    // Every member after the first leaves the feed; the first member's
+    // row becomes the group row (same node, same position, same time).
+    for (let i = 1; i < members.length; i++) repeatRemoveMember(members[i]);
+    // The pill counted the removed rows as new messages; the group row is
+    // one new row, so take the folded ones back out of the unread count.
+    const now = Date.now();
+    let foldedRecent = 0;
+    for (let i = 1; i < members.length; i++) if (now - members[i].repeatAt < 2000) foldedRecent += 1;
+    if (!feedPinned && foldedRecent) feedUnread = Math.max(0, feedUnread - foldedRecent);
+    repeatGroups.set(key, g);
+    if (feedDiag) { feedDiag.repeatGroupsFormed = (feedDiag.repeatGroupsFormed || 0) + 1; feedDiag.repeatCollapsed = (feedDiag.repeatCollapsed || 0) + (members.length - 1); }
+    repeatBadgeSync(first);
+    return g;
+  }
+  function repeatMaybeCollapse(entry, key) {
+    if (!repeatOn()) return;
+    const now = Date.now();
+    let arr = repeatRecent.get(key);
+    if (!arr) { arr = []; repeatRecent.set(key, arr); }
+    while (arr.length && now - arr[0].repeatAt > REPEAT_WINDOW_MS) arr.shift();
+    arr.push(entry);
+    if (arr.length < REPEAT_MIN) return;
+    // Only entries still in the feed can collapse: one trimmed by the
+    // 500-cap while the wave was building is already gone from view.
+    const members = arr.filter((e) => !e.dead && feedEntries.includes(e));
+    if (members.length < REPEAT_MIN) { if (members.length) repeatRecent.set(key, members); else repeatRecent.delete(key); return; }
+    repeatRecent.delete(key);
+    repeatFormGroup(key, members);
+  }
+  function repeatDeleteMember(g, member) {
+    // A moderation delete for one copy in a group: the group shrinks by
+    // one instead of losing its row. At zero the group row goes away
+    // entirely; at one the badge hides and the row reads as a normal
+    // single message again. The deleted copy leaves the member list, so
+    // dissolving the group later never resurrects it — and so the group
+    // row (first member's node) never gets painted as "deleted" while it
+    // still stands for live copies: the delete branches below skip the
+    // deleted styling whenever the group survives.
+    if (!g || g.closed || g.count <= 0) return;
+    const mi = g.members ? g.members.indexOf(member) : -1;
+    if (mi >= 0) g.members.splice(mi, 1);
+    g.count -= 1;
+    if (feedDiag) feedDiag.repeatCollapsed = Math.max(0, (feedDiag.repeatCollapsed || 0) - 1);
+    if (g.count <= 0) {
+      const row = g.entry;
+      repeatCloseGroup(g);
+      if (row && !row.dead) feedDrop(row);
+      return;
+    }
+    repeatBadgeSync(g.entry);
+  }
+  function repeatSweep() {
+    // Once a second (from mergedTick): close groups past their open
+    // window — the row stays in the feed with its final count — and drop
+    // stale repeat candidates so the maps cannot grow without bound.
+    const now = Date.now();
+    repeatGroups.forEach((g) => { if (!g.closed && now - g.firstT > REPEAT_OPEN_MS) repeatCloseGroup(g); });
+    repeatRecent.forEach((arr, key) => {
+      while (arr.length && now - arr[0].repeatAt > REPEAT_WINDOW_MS) arr.shift();
+      if (!arr.length) repeatRecent.delete(key);
+    });
+  }
+  function repeatDissolveAll() {
+    // Turning the setting off: every open group dissolves back into its
+    // individual messages (members kept their nodes while grouped, so
+    // they re-insert as normal rows in time order). No group rows left.
+    const groups = Array.from(repeatGroups.values());
+    groups.forEach((g) => {
+      const row = g.entry;
+      const members = g.members.slice();
+      repeatCloseGroup(g);
+      if (row) { row.group = null; if (row.node) { const b = row.node.querySelector(':scope > .kvx-repeat-badge'); if (b) b.remove(); } }
+      members.forEach((e) => {
+        if (e === row) return;
+        e.group = null; e.groupDeleted = false;
+        if (e.dead) { e.dead = false; e.attached = false; }
+        feedInsert(e);
+      });
+    });
+    repeatRecent.clear();
+    // Closed groups are history — their folded copies are already gone
+    // from the feed — but a closed group row still in view must not keep
+    // looking like a group once the setting is off: strip its badge so
+    // it reads as one normal message, with no group row left behind.
+    feedEntries.forEach((e) => {
+      if (e.group && e.group.closed && e.group.entry === e) {
+        e.group = null;
+        if (e.node) { const bb = e.node.querySelector(':scope > .kvx-repeat-badge'); if (bb) bb.remove(); }
+      }
+    });
+  }
+  // Every live chat row enters the feed through here (Kick in mirrorKick,
+  // Twitch in mergedAddMessage); system and combo rows go straight to
+  // feedInsert and never group.
+  function feedAddEntry(entry) {
+    const text = entry.kind === 'twitch' ? (entry.m && entry.m.text) || '' : entry.text || '';
+    const user = entry.kind === 'twitch' ? (entry.m && entry.m.user) || '' : entry.user || '';
+    const key = repeatKeyOf(text);
+    entry.repeatKey = key;
+    entry.repeatAt = Date.now();
+    const ok = key && repeatEligible(entry, text, user);
+    if (ok) {
+      const g = repeatGroups.get(key);
+      if (g && !g.closed) { repeatAddMember(g, entry); return; }
+    }
+    feedInsert(entry);
+    if (ok) repeatMaybeCollapse(entry, key);
   }
   // Twitch lag, from tmi-sent-ts: smoothed over recent messages, shown in the status line only when it is noticeable.
   function twitchLagText() {
@@ -4049,6 +4349,7 @@
     if (entry.trText && entry.trSrcText === entry.text) trApplyTranslated(entry);
     else { if (entry.trText) { entry.trText = ''; entry.trOrigHtml = null; entry.trSrcText = ''; } trMarkBody(entry); }
     if (entry.node.__kvxOff) rowActive(entry.node, false);
+    repeatBadgeSync(entry); // (1.2.1) the re-copy wiped the repeat-count badge: put it back
   }
   const feedNorm = (t) => String(t || '').replace(/\[emote:\d+:([^\]]*)\]/g, '$1').replace(/\s+/g, ' ').trim();
   // (1.12.28) Same message, words in a different order: 7TV/Kick rendering a
@@ -4081,14 +4382,25 @@
     // always in feedEntries (feedInsert splices it in synchronously, even
     // before its node is attached), so an entry missing from feedEntries
     // is stale: drop it and fall through to creating a fresh entry.
-    if (entry && !feedEntries.includes(entry)) { feedSrc.delete(el); entry = null; }
+    if (entry && !feedEntries.includes(entry) && !entry.group) { feedSrc.delete(el); entry = null; } // (1.2.1) grouped members are deliberately NOT in feedEntries — they are folded into their group row — so their feedSrc mapping must stay: a re-render finds the grouped entry instead of mirroring the same message a second time
     // same message whose emotes/badges were drawn after the first pass (the fingerprint changes, the message does not)
     const norm = feedNorm(mem.text);
     const age = entry ? Date.now() - entry.t : 0;
     const idx0 = Number(el.getAttribute('data-index'));
     // same message whose text was re-rendered (emote tokens -> names, late 7TV swap): same row, same user, within a few seconds
     const sameMsg = entry && entry.user === mem.user && (mem.text.startsWith(entry.text) || entry.text.startsWith(mem.text) || norm === entry.norm || norm.startsWith(entry.norm) || entry.norm.startsWith(norm) || sameWordSet(norm, entry.norm) || (age < 1500 && entry.idx === idx0));
-    if (entry && (entry.fp === mem.fp || mem.deleted || sameMsg)) { entry.fp = mem.fp; entry.text = mem.text; entry.norm = norm; entry.idx = idx0; kickRefresh(entry, el); comboKick(entry); return; }
+    if (entry && (entry.fp === mem.fp || mem.deleted || sameMsg)) {
+      entry.fp = mem.fp; entry.text = mem.text; entry.norm = norm; entry.idx = idx0;
+      // (1.2.1) a moderation delete for a message folded into a group
+      // shrinks the group by one instead of leaving its count wrong
+      if (mem.deleted && entry.group && !entry.groupDeleted) { entry.groupDeleted = true; repeatDeleteMember(entry.group, entry); }
+      // (1.2.1) a deleted group member must not paint the deleted label
+      // onto the group row: the row still stands for the live copies,
+      // whose text is identical. Skip the re-copy (and the combo count)
+      // for a deleted grouped message; the count above already moved.
+      if (mem.deleted && entry.group) return;
+      kickRefresh(entry, el); comboKick(entry); return;
+    }
     if (!fresh && !feedSeeding && Date.now() >= countQuietUntil) { feedSrc.delete(el); return; } // not new: a recycled row showing an older message
     const idx = Number(el.getAttribute('data-index'));
     // backlog (before the feed opened) keeps Kick's own order; live rows are stamped with the time they were noticed
@@ -4123,7 +4435,7 @@
     }
     entry = { t, seq: ++feedSeq, kind: 'kick', node: kickNode(el), fp: mem.fp, user: mem.user, text: mem.text, norm, idx: idx0, src: el, sig: '', live: !!fresh && !feedSeeding };
     feedSrc.set(el, entry);
-    feedInsert(entry);
+    feedAddEntry(entry); // (1.2.1) identical live messages may collapse into a group row
     trMarkBody(entry);
     if (entry.live && feedDiag) { feedDiag.kickLive += 1; feedDiag.kickLastAt = Date.now(); } // live Kick rows only: the seeded backlog is not "new"
     comboKick(entry);
@@ -4393,7 +4705,7 @@
       twitchLag.n += 1; twitchLag.last = Number(m.latencyMs); if (Number(m.latencyMs) > twitchLag.max) twitchLag.max = Number(m.latencyMs);
       if (twitchLag.n % 20 === 0) setFeedStatus();
     }
-    const entry = { t, arrival, seq: ++feedSeq, kind: 'twitch', node: twitchNode(m), m, fp: '', src: null };
+    const entry = { t, arrival, seq: ++feedSeq, kind: 'twitch', node: twitchNode(m), m, fp: '', src: null, live: true }; // Twitch privmsg is always a live arrival: no backlog
     twitchApplyFlags(entry);
     trMarkBody(entry);
     // Combo tracking sees every real message. Filter-hidden rows never feed combos.
@@ -4409,7 +4721,7 @@
         feedDiag.twitchFirstHl += 1; stats.highlighted += 1; bump('highlight:new');
       }
     }
-    feedInsert(entry);
+    feedAddEntry(entry); // (1.2.1) identical live messages may collapse into a group row
   }
 
   /* ----- Twitch system rows (1.12.23, items 9 + 10) -----
@@ -4457,7 +4769,14 @@
     }
     if (ev.mod === 'delete' && ev.targetMsgId) {
       const hit = feedEntries.find((e) => e.kind === 'twitch' && e.m && e.m.id === ev.targetMsgId);
-      if (hit && !hit.node.classList.contains('kvx-tw-deleted')) {
+      // (1.2.1) the deleted message may be folded into a repeat group:
+      // shrink that group first, so the row below is only painted as
+      // "deleted" when it no longer stands for any live copy. A group row
+      // whose first member was deleted but which still has live copies
+      // keeps showing the (identical) message with the smaller count.
+      const grouped = repeatByMsgId.get(ev.targetMsgId);
+      if (grouped && grouped.group && !grouped.groupDeleted) { grouped.groupDeleted = true; repeatDeleteMember(grouped.group, grouped); }
+      if (hit && !hit.dead && !(hit.group && hit.group.count > 0) && !hit.node.classList.contains('kvx-tw-deleted')) {
         hit.node.classList.add('kvx-tw-deleted');
         if (feedDiag) feedDiag.twitchDeletedMarked += 1;
         const note = document.createElement('span'); note.className = 'kvx-tw-deleted-note'; note.textContent = ' · deleted on Twitch';
@@ -4706,6 +5025,7 @@
     feedDiagEl = feedDiagBtn = feedRetryBtn = null; feedDiagOpen = false;
     sumEl = sumTextEl = sumMetaEl = sumDetailEl = null; sumHidden = false; sumDetailOpen = false; sumLastAt = 0; sumBusy = false; sumLastLines = [];
     feedEntries = [];
+    repeatGroups.clear(); repeatRecent.clear(); repeatByMsgId.clear(); // (1.2.1) no open groups survive a feed remount
   }
   function mountFeed() {
     const root = getChatRoot();
@@ -4821,6 +5141,7 @@
     setFeedStatus();
     if (feedDiagOpen) renderFeedDiag(); // panel refreshes live while open (mergedTick runs every second)
     if (mounted) feedBlankGuard(); // blank-window recovery, once a second (runs pinned and unpinned; no-op without layout)
+    if (mounted) repeatSweep(); // (1.2.1) close repeat groups past their open window
     // Kick's own (hidden) list must stay at the bottom or it stops rendering new messages and the feed would only get Twitch rows
     if (mounted && feedRoot && feedPinned && feedRoot.scrollHeight - feedRoot.scrollTop - feedRoot.clientHeight > 150) feedRoot.scrollTop = feedRoot.scrollHeight;
     for (let i = feedEntries.length - 1, n = 0; i >= 0 && n < 40; i--, n++) { const e = feedEntries[i]; if (e.kind === 'kick' && Date.now() - e.t < 15000) kickResync(e); }
@@ -4860,8 +5181,10 @@
 
     api.storage.onChanged.addListener((changes, area) => {
       if (area === 'local' && changes.settings) {
+        const wasRepeatOn = repeatOn();
         const next = kvxMerge(KVX_DEFAULTS, changes.settings.newValue);
         S = next;
+        if (wasRepeatOn && !repeatOn()) repeatDissolveAll(); // (1.2.1) collapse turned off: groups dissolve back into individual rows
         savedFlat = flatten(S, '', {});
         setupMergedPanel();
         guard('applySettings', applySettings)();
