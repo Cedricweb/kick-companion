@@ -55,7 +55,21 @@
 
   document.addEventListener('input', (e) => {
     if (!e.target.dataset || !e.target.dataset.key) return;
-    setPath(S, e.target.dataset.key, readField(e.target));
+    const v = readField(e.target);
+    setPath(S, e.target.dataset.key, v);
+    // The Quick tab holds copies of settings that also live in their own
+    // tab. The storage-change listener skips render() when the in-memory
+    // settings already match (they do — this handler just set them), so
+    // sync the other copies here, immediately, instead of waiting for a
+    // reload. render() is not used here: it would reset the field being
+    // typed in.
+    document.querySelectorAll('[data-key="' + e.target.dataset.key + '"]').forEach((el) => {
+      if (el === e.target) return;
+      if (el.type === 'checkbox') el.checked = !!v;
+      else if (Array.isArray(v)) el.value = v.join('\n');
+      else el.value = v;
+    });
+    applyDiagGate();
     clearTimeout(saveTimer);
     saveTimer = setTimeout(save, 300);
   });
@@ -214,6 +228,68 @@
     flash('Note added');
   });
 
+  /* ---------- tabs, search, per-section reset (1.2.0 redesign) ---------- */
+
+  let currentTab = 'quick';
+  function switchTab(name) {
+    currentTab = name;
+    document.querySelectorAll('.tab-btn').forEach((b) => {
+      const on = b.dataset.tab === name;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    document.querySelectorAll('.tab-panel').forEach((p) => {
+      p.classList.toggle('active', p.dataset.panel === name);
+    });
+  }
+  document.querySelectorAll('.tab-btn').forEach((b) => b.addEventListener('click', () => {
+    clearSearch();
+    switchTab(b.dataset.tab);
+  }));
+
+  const searchInput = document.getElementById('optSearch');
+  const searchCount = document.getElementById('searchCount');
+  function applySearch(q) {
+    q = String(q || '').trim().toLowerCase();
+    if (!q) {
+      document.body.classList.remove('searching');
+      document.querySelectorAll('.setting').forEach((s) => s.classList.remove('search-hidden'));
+      document.querySelectorAll('details.lists').forEach((d) => { d.open = false; });
+      if (searchCount) searchCount.textContent = '';
+      switchTab(currentTab);
+      return;
+    }
+    document.body.classList.add('searching');
+    let n = 0;
+    document.querySelectorAll('.setting').forEach((s) => {
+      // Quick-tab copies are duplicates of settings that live in their own
+      // tab; search shows the real home only, so results are not doubled.
+      const hay = (s.dataset.search || s.textContent || '').toLowerCase();
+      const match = !s.classList.contains('quick-copy') && hay.includes(q);
+      s.classList.toggle('search-hidden', !match);
+      if (match) n++;
+    });
+    document.querySelectorAll('details.lists').forEach((d) => { d.open = true; });
+    if (searchCount) searchCount.textContent = n
+      ? n + ' setting' + (n === 1 ? '' : 's') + ' found'
+      : 'No settings match "' + q + '"';
+  }
+  function clearSearch() {
+    if (searchInput && searchInput.value) { searchInput.value = ''; applySearch(''); }
+  }
+  if (searchInput) searchInput.addEventListener('input', () => applySearch(searchInput.value));
+
+  document.querySelectorAll('[data-reset-keys]').forEach((btn) => btn.addEventListener('click', async () => {
+    const keys = btn.dataset.resetKeys.split(',').map((s) => s.trim()).filter(Boolean);
+    keys.forEach((k) => {
+      const def = getPath(KVX_DEFAULTS, k);
+      setPath(S, k, def === undefined ? undefined : JSON.parse(JSON.stringify(def)));
+    });
+    render();
+    await save();
+    flash('Section reset to defaults');
+  }));
+
   api.storage.onChanged.addListener((changes, area) => {
     if (area === 'local' && changes.kvxLog) renderLog();
     // Another tab (the in-page K panel, hotkeys) changed a setting: follow it so this page never shows or saves stale values.
@@ -230,5 +306,6 @@
     } catch (e) { /* defaults */ }
     render();
     renderLog();
+    switchTab('quick');
   })();
 })();

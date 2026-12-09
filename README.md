@@ -3,39 +3,50 @@
 Kick chat and Twitch chat in one feed — unified 7TV, BTTV and FFZ emotes,
 live AI chat summaries, tap-to-translate, and a cleaner Kick player. Free.
 
-A Firefox extension for [kick.com](https://kick.com). Get it from
-Firefox Add-ons (link coming soon — the listing is being prepared).
+A browser extension for [kick.com](https://kick.com). If a streamer is live
+on both Kick and Twitch, both chats show up together in one feed.
 
-It works for any channel. If a streamer is live on both Kick and Twitch,
-both chats show up together in one feed.
+## Get it
+
+- **Chrome:** [Chrome Web Store](https://chromewebstore.google.com/detail/kick-companion/faoedjbbfalfepcdpiljcgimkkhohfna)
+
+- **Firefox:** 
+
+Works on Firefox desktop (140+), Firefox Android (142+), and Chrome (109+).
+It does not currently run on Edge, Opera or Brave.
 
 ## What it does
 
 - **Combined Kick + Twitch chat.** Both chats in a single feed, ordered by
-  true message time, with a latency indicator. A small Twitch logo is the
-  only thing marking Twitch rows.
+  true message time, with a latency indicator. Each row is marked with a
+  small logo only — a Twitch logo on Twitch rows, a small green K on Kick
+  rows.
 - **Unified emotes.** 7TV, BTTV and FFZ emotes work across both chats, capped
   to a sane size — including Kick's own built-in emotes.
-- **Chat summary.** A pinned 2–3 sentence recap of the mood and topics
-  every 5 minutes. AI-powered with a free Gemini key, or local with no
-  setup. It still shows the last session's recap while the stream is
-  offline.
+- **Chat summary.** A pinned 4–5 sentence recap of the mood, topics and
+  repeated questions, refreshed every 2 minutes, on chat spikes, and on
+  demand, with a Copy button. AI-powered with a free Gemini key, or local
+  with no setup. It still shows the last session's recap while the stream
+  is offline.
 - **Tap-to-translate.** Tap any message to translate it to English, tap
   again for the original. Only the messages you tap are sent.
+- **Compact chat and scroll-up pause.** Compact mode shrinks the feed for
+  fast chat; scrolling up pauses the feed and the pill takes you back to
+  the latest messages.
 - **First-time chatter highlights** on Twitch, plus moderation and event
   rows for timeouts, bans, deletions, subs, gifts and raids.
 - **Emote combos.** When 10 people send the same emote in 2 seconds, a combo
   badge pops up — and when it ends, the result stays in the feed as one row.
-- **A cleaner player** with stall recovery, clutter hiding,
-  font scaling and combo detection.
-- **Built-in diagnostics**, so you can see exactly what's working and
-  what isn't.
+- **A cleaner player** with stall recovery, catch-up, clutter hiding and
+  font scaling.
+- **Built-in diagnostics** (the ⓘ button in the feed), so you can see
+  exactly what's working and what isn't.
 
 ## Setup
 
-Install the extension, open any Kick channel, and click the **K** button to
-open the settings panel. Combined chat is off by default — turn it on in
-the panel or in Options.
+Install the extension, open any Kick channel, and click the **K** button in
+the top navigation to open the settings panel. Combined chat is off by
+default — turn it on in the panel or in Options.
 
 **AI chat summary (optional):** get a free Gemini API key from
 [Google AI Studio](https://aistudio.google.com/) (no card needed) and paste
@@ -49,6 +60,9 @@ only with a key you set) or to MyMemory (translation, and only for messages
 you tap). The extension connects to Twitch chat anonymously for the combined
 feed — no Twitch account needed. No analytics, no tracking, no ads, no
 account. See [PRIVACY.md](PRIVACY.md) for the full policy.
+
+Kick Companion is not affiliated with, endorsed by, or sponsored by Kick
+or Twitch.
 
 ## FAQ
 
@@ -73,11 +87,23 @@ mapping in Options.
 Yes, it's off by default. Add a free Gemini key and it uses AI; without
 one, the summary is written locally on your device and nothing leaves it.
 
-## Screenshots
+**Does it work on mobile?**
+On Firefox for Android, yes. Chrome on Android doesn't support extensions,
+and neither does Safari on iPhone.
 
-*(Add 5–6 screenshots here before sharing: the combined feed, the summary
-bar, a translation, the diagnostics panel, the K panel.)*
+## Reporting a bug
+
+Open an issue and paste a diagnostics report: click the ⓘ button in the
+feed, hit Copy, and paste it into the issue. Your Gemini key is never
+included in the report.
 
 ## License
 
 MIT — see [LICENSE](LICENSE).
+
+## Screenshots
+
+![Combined Kick and Twitch chat](screenshots/combined_chat.png)
+![Live chat summary](screenshots/summary.png)
+![Tap-to-translate](screenshots/translate.png)
+![Settings](screenshots/settings.png)

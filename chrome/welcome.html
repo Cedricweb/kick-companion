@@ -1,47 +1,420 @@
 <!doctype html>
 <html lang="en">
-<head>
-<meta charset="utf-8">
-<title>Welcome to Kick Companion</title>
-<style>
-  :root { color-scheme: light dark; }
-  body { font: 15px/1.6 system-ui, sans-serif; max-width: 640px; margin: 48px auto; padding: 0 20px; }
-  h1 { font-size: 26px; margin-bottom: 4px; }
-  h2 { font-size: 17px; margin: 28px 0 6px; }
-  p { margin: 8px 0; }
-  ul { margin: 8px 0; padding-left: 22px; }
-  li { margin: 6px 0; }
-  small { opacity: .7; }
-  .btn { display: inline-block; margin-top: 16px; padding: 10px 18px; border-radius: 6px; background: #2f9e0f; color: #fff; text-decoration: none; font-weight: 600; }
-  .kbd { font: 13px ui-monospace, monospace; background: #8882; border-radius: 4px; padding: 1px 6px; }
-</style>
-</head>
-<body>
-<h1>Welcome to Kick Companion</h1>
-<p>Kick Companion cleans up Kick and brings Twitch chat along for the ride. This page shows once, right after installing — you can open it again anytime from the Options page.</p>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark" />
+    <link rel="icon" href="data:," />
+    <title>Kick Companion — Welcome</title>
 
-<h2>The K button</h2>
-<p>Look for the green <strong>K</strong> button in Kick's top navigation bar. Click it to open the quick panel: turn features on and off, open settings, and run a self-check.</p>
+    <style>
+      button, [role="button"], a.btn, a.link-card { min-height: 2.25rem; }
+      body { padding-bottom: max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)); }
 
-<h2>Combined Twitch + Kick chat</h2>
-<p>Turn it on in the K panel or in settings, and the streamer's Twitch chat appears in one shared feed with Kick chat, ordered by true message time. Twitch rows are marked with a small Twitch logo. Read-only — it never sends anything to Twitch.</p>
+      :root{
+        --bg:#0b0e0a;
+        --bg2:#10140e;
+        --panel:#151a12;
+        --panel2:#1a2115;
+        --line:#2a3324;
+        --line-soft:#222a1e;
+        --text:#f2f5ee;
+        --muted:#a9b39e;
+        --muted2:#7e8a74;
+        --green:#53fc18;
+        --green-hi:#8dff5e;
+        --green-deep:#1fae59;
+        --purple:#a970ff;
+        --purple-soft:#9147ff;
+        --radius:10px;
+      }
+      *{ box-sizing:border-box; }
+      html{ scroll-behavior:smooth; }
+      body{
+        margin:0;
+        background:var(--bg);
+        color:var(--text);
+        font-family:system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+        line-height:1.55;
+        -webkit-font-smoothing:antialiased;
+      }
+      .wrap{ max-width:760px; margin:0 auto; padding:28px 20px 56px; }
 
-<h2>Chat summary</h2>
-<p>With combined chat on, a pinned bar at the top of the feed sums up the mood and topics of the last 5 minutes. Add a free Gemini key in settings for an AI summary; without a key it writes a local summary instead, and it still shows the last session's recap while the stream is offline.</p>
+      /* ---------- Hero ---------- */
+      .hero{ text-align:center; padding:18px 0 8px; }
+      .bubbles{ display:flex; justify-content:center; margin-bottom:20px; }
+      .bubbles svg{ display:block; }
+      .pill{
+        display:inline-flex; align-items:center; gap:8px;
+        border:1px solid var(--line); background:rgba(21,26,18,.8);
+        color:var(--muted); font-size:.82rem; font-weight:600;
+        padding:7px 14px; border-radius:999px; margin-bottom:20px;
+      }
+      .pill .dot{ width:8px; height:8px; border-radius:50%; background:var(--green); }
+      h1{
+        font-family:system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+        font-size:clamp(2rem, 6.4vw, 3.1rem);
+        line-height:1.06; font-weight:800; letter-spacing:-.01em;
+        margin:0 0 16px;
+      }
+      h1 .grn{ color:var(--green); }
+      h1 .pur{ color:var(--purple); }
+      .lede{ color:var(--muted); font-size:1.08rem; max-width:34rem; margin:0 auto 8px; }
+      .lede strong{ color:var(--text); font-weight:700; }
 
-<h2>Tap to translate</h2>
-<p>In the combined feed, tap any message to translate it to English — tap again to see the original. Only messages you tap are sent for translation (to MyMemory, free, no key needed).</p>
+      /* ---------- Mock combined feed ---------- */
+      .feed{
+        margin:24px auto 0; max-width:480px; text-align:left;
+        background:var(--panel); border:1px solid var(--line);
+        border-radius:8px; overflow:hidden;
+      }
+      .example{ color:var(--muted); font-size:.98rem; max-width:34rem; margin:14px auto 0; text-align:center; }
+      .example strong{ color:var(--text); }
+      .feed-head{
+        display:flex; align-items:center; justify-content:space-between;
+        padding:8px 14px; border-bottom:1px solid var(--line-soft);
+        font-size:.74rem; font-weight:700; letter-spacing:.04em; color:var(--muted);
+      }
+      .feed-head .live{ display:inline-flex; align-items:center; gap:7px; color:var(--green); }
+      .feed-head .live::before{ content:""; width:7px; height:7px; border-radius:50%; background:var(--green); }
+      .row{ display:flex; gap:8px; align-items:baseline; padding:7px 14px; font-size:.86rem; border-bottom:1px solid rgba(34,42,30,.55); }
+      .row:last-child{ border-bottom:none; }
+      .row .name{ font-weight:800; white-space:nowrap; }
+      .row .msg{ color:#dfe6d6; }
+      .row.kick .name{ color:var(--green-hi); }
+      .row.twitch .name{ color:var(--purple); }
+      .row .plat{ flex:none; width:14px; height:14px; align-self:center; }
+      .row .plat svg{ display:block; width:14px; height:14px; }
+      .row.newbie{ background:rgba(83,252,24,.07); border-left:3px solid var(--green); padding-left:13px; }
+      .row.combo{ background:rgba(83,252,24,.1); font-weight:700; }
+      .row.combo .msg{ color:var(--green-hi); }
+      .emote{
+        display:inline-block; vertical-align:-3px; margin:0 1px;
+        background:#232b1e; border:1px solid var(--line); border-radius:6px;
+        font-size:.72rem; font-weight:800; color:var(--green-hi); padding:0 5px; line-height:1.5;
+      }
+      .feed-cap{ text-align:center; color:var(--muted2); font-size:.85rem; margin:12px auto 0; max-width:30rem; }
 
-<h2>More to explore</h2>
-<ul>
-  <li><strong>Unified emotes</strong> — 7TV, BTTV and FFZ emotes work across both chats, at a capped size, including Kick's own built-in emotes.</li>
-  <li><strong>First-time chatters</strong> — a Twitch chatter's first message gets a green edge.</li>
-  <li><strong>Moderation &amp; events</strong> — timeouts, bans, deletions, subs, gifts and raids appear as one-line rows you can expand.</li>
-  <li><strong>Player tools</strong> — live catch-up, stall recovery, and a hover toolbar with screenshot and jump-to-live.</li>
-  <li><strong>Diagnostics</strong> — the &#9432; button in the feed status line shows exactly what's working, and the Options page can copy a report for bug reports.</li>
-</ul>
+      /* ---------- Big turn-on button ---------- */
+      .cta{ margin:34px auto 0; max-width:560px; text-align:center; }
+      .state-line{
+        display:flex; align-items:center; justify-content:center; gap:9px;
+        font-size:.9rem; font-weight:700; color:var(--muted); margin-bottom:14px;
+      }
+      .state-line .lamp{ width:10px; height:10px; border-radius:50%; background:#5a6650; }
+      .state-line.on{ color:var(--green); }
+      .state-line.on .lamp{ background:var(--green); }
+      #turnOn{
+        width:100%; border:none; cursor:pointer;
+        font-family:inherit; font-weight:800; font-size:1.22rem; letter-spacing:.01em;
+        color:#0a1206; padding:19px 24px; border-radius:8px;
+        background:var(--green);
+      }
+      #turnOn:hover{ background:#6dff3a; }
+      #turnOn:focus-visible{ outline:3px solid #eaffdf; outline-offset:3px; }
+      #turnOn.done{ background:#222b1c; color:var(--green); border:1px solid var(--green-deep); cursor:default; }
+      .cta-note{ color:var(--muted2); font-size:.88rem; margin:12px 0 0; }
+      #goKick{
+        display:none; margin-top:14px;
+        align-items:center; justify-content:center; gap:8px;
+        width:100%; padding:15px 24px; border-radius:8px;
+        background:var(--panel2); border:1px solid var(--green-deep);
+        color:var(--green-hi); font-weight:800; font-size:1.02rem; text-decoration:none;
+      }
+      #goKick.show{ display:flex; }
+      #goKick:hover{ background:#202a19; }
+      .turn-off{
+        display:none; margin:14px auto 0; background:none; border:none; cursor:pointer;
+        font-family:inherit; font-size:.86rem; font-weight:600; color:var(--muted2);
+        text-decoration:underline; text-underline-offset:3px; padding:6px 8px;
+      }
+      .turn-off.show{ display:block; }
+      .turn-off:hover{ color:var(--muted); }
 
-<p><a class="btn" href="options.html">Open Kick Companion settings</a></p>
-<p><small>Your chats stay yours: chat text is only sent to Google (summary, only with a key you set) or MyMemory (translation, only when you tap a message). No tracking, no ads, no account needed. Kick Companion is not affiliated with Kick or Twitch.</small></p>
-</body>
+      /* ---------- Sections ---------- */
+      section{ margin-top:52px; }
+      h2{
+        font-family:system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+        font-size:1.45rem; font-weight:800; margin:0 0 6px; letter-spacing:-.01em;
+      }
+      .sub{ color:var(--muted); margin:0 0 22px; font-size:.98rem; }
+
+      /* Slightly uneven on purpose — gentle width/offset wobble, same padding and type, no neat grid */
+      .feat{
+        display:flex; gap:14px; padding:16px 18px;
+        background:var(--panel); border:1px solid var(--line-soft);
+        border-radius:10px; margin-bottom:14px;
+        transition:transform .22s ease, background-color .22s ease, border-color .22s ease;
+        animation:feat-in .55s ease backwards;
+      }
+      .feat:hover{
+        transform:translate(3px, -3px);
+        background:var(--panel2);
+        border-color:var(--green-deep);
+      }
+      .feat:hover .ic{ background:#26331f; }
+      .feat:nth-child(3){ max-width:97%; animation-delay:.05s; }
+      .feat:nth-child(4){ max-width:94%; margin-left:10px; animation-delay:.13s; }
+      .feat:nth-child(5){ max-width:98%; margin-left:4px; animation-delay:.21s; }
+      .feat:nth-child(6){ max-width:93%; margin-left:14px; animation-delay:.29s; }
+      .feat:nth-child(7){ max-width:96%; animation-delay:.37s; }
+      .feat:nth-child(8){ max-width:95%; margin-left:8px; animation-delay:.45s; }
+      .feat:nth-child(9){ max-width:97%; margin-left:2px; animation-delay:.53s; }
+      @keyframes feat-in{
+        from{ opacity:0; transform:translateY(12px); }
+        to{ opacity:1; transform:translateY(0); }
+      }
+      @media (max-width:560px){
+        .feat:nth-child(3), .feat:nth-child(4), .feat:nth-child(5),
+        .feat:nth-child(6), .feat:nth-child(7), .feat:nth-child(8),
+        .feat:nth-child(9){ max-width:100%; margin-left:0; }
+      }
+      .feat .ic{
+        flex:none; width:40px; height:40px; border-radius:8px;
+        display:flex; align-items:center; justify-content:center;
+        background:#1d2618;
+        transition:background-color .22s ease;
+      }
+      .feat .ic svg{ width:22px; height:22px; }
+      .feat h3{ margin:2px 0 4px; font-size:1.05rem; font-weight:800; }
+      .feat p{ margin:0; color:var(--muted); font-size:.95rem; }
+      .feat p strong{ color:var(--text); }
+      .opt{
+        margin-top:10px; font-size:.88rem; color:var(--muted);
+        background:#1a2214; border:1px solid var(--line);
+        border-radius:6px; padding:9px 12px;
+      }
+      .opt strong{ color:var(--green); }
+
+      /* ---------- Footer links ---------- */
+      footer{ margin-top:56px; }
+      .links{ display:grid; gap:12px; }
+      @media (min-width:640px){ .links{ grid-template-columns:1fr 1fr 1fr; } }
+      .link-card{
+        display:flex; flex-direction:column; gap:3px;
+        background:var(--panel); border:1px solid var(--line);
+        border-radius:var(--radius); padding:16px 18px;
+        color:var(--text); text-decoration:none; cursor:pointer;
+        font-family:inherit; text-align:left; width:100%;
+      }
+      .link-card:hover{ border-color:var(--green-deep); background:var(--panel2); }
+      .link-card .t{ font-weight:800; font-size:1rem; display:flex; align-items:center; gap:8px; }
+      .link-card .t svg{ width:18px; height:18px; flex:none; }
+      .link-card .d{ color:var(--muted2); font-size:.86rem; }
+      .rate{ text-align:center; margin-top:20px; color:var(--muted); font-size:.92rem; }
+      .rate a{ color:var(--green-hi); font-weight:700; text-decoration:none; }
+      .rate a:hover{ text-decoration:underline; }
+      .fineprint{ text-align:center; color:var(--muted2); font-size:.84rem; margin:22px 0 0; }
+      #toast{
+        position:fixed; left:50%; transform:translateX(-50%) translateY(16px);
+        bottom:calc(max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)) + 18px);
+        background:#eaffdf; color:#12240a; font-weight:700; font-size:.92rem;
+        padding:12px 18px; border-radius:8px; opacity:0; pointer-events:none;
+        transition:opacity .25s ease, transform .25s ease; max-width:min(92vw, 30rem); text-align:center;
+        z-index:10;
+      }
+      #toast.show{ opacity:1; transform:translateX(-50%) translateY(0); }
+      @media (prefers-reduced-motion: reduce){
+        html{ scroll-behavior:auto; }
+        *{ transition:none !important; animation:none !important; }
+        .feat:hover{ transform:none; }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+
+      <!-- ================= HERO ================= -->
+      <div class="hero">
+        <div class="bubbles" aria-hidden="true">
+          <svg width="92" height="64" viewBox="0 0 92 64" fill="none">
+            <path d="M6 8a8 8 0 0 1 8-8h34a8 8 0 0 1 8 8v22a8 8 0 0 1-8 8H26l-11 10v-10H14a8 8 0 0 1-8-8V8Z" fill="#53fc18"/>
+            <text x="17" y="29" font-family="system-ui, sans-serif" font-weight="800" font-size="21" fill="#0b0e0a">K</text>
+            <path d="M44 26a7 7 0 0 1 7-7h27a7 7 0 0 1 7 7v17a7 7 0 0 1-7 7h-3v8l-9-8H51a7 7 0 0 1-7-7V26Z" fill="#9147ff"/>
+            <rect x="53" y="30" width="23" height="4" rx="2" fill="#fff" opacity=".92"/>
+            <rect x="53" y="38" width="16" height="4" rx="2" fill="#fff" opacity=".65"/>
+          </svg>
+        </div>
+
+        <span class="pill"><span class="dot"></span> Kick Companion is installed</span>
+
+        <h1>Your Kick chat just got a <span class="pur">Twitch</span> <span class="grn">upgrade.</span></h1>
+        <p class="lede">Kick Companion puts <strong>Kick chat and Twitch chat in one feed</strong>. You watch the stream on Kick. You read both chats in one place. No second tab. No Twitch account needed.</p>
+        <p class="example">Say you are watching <strong>a streamer</strong> on Kick — you get their Kick chat and their Twitch chat together, in one feed.</p>
+      </div>
+
+      <!-- Mock combined feed — small preview, 4 rows -->
+      <div class="feed" role="img" aria-label="Small example of the combined feed: one Kick message marked with the green Kick logo, one Twitch message marked with the Twitch logo, one first-time Twitch chatter highlighted in green, and one emote combo row.">
+        <div class="feed-head"><span>COMBINED CHAT</span><span class="live">LIVE</span></div>
+        <div class="row kick"><span class="plat" aria-hidden="true"><svg viewBox="0 0 198 224"><path d="M2 0 L71 0 L71 56 L101 56 L101 25 L126 25 L126 0 L195 0 L195 72 L171 72 L171 98 L146 98 L146 124 L171 124 L171 150 L195 150 L195 223 L126 223 L126 198 L101 198 L101 167 L71 167 L71 223 L2 223 Z" fill="#53fc18"/></svg></span><span class="name">streamfan</span><span class="msg">lets gooo, big game today</span></div>
+        <div class="row twitch"><span class="plat" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M11.571 4.714h1.715v5.143H11.57zm4.715 0H18v5.143h-1.714zM6 0L1.714 4.286v15.428h5.143V24l4.286-4.286h3.428L22.286 12V0zm14.571 11.143l-3.428 3.428h-3.429l-3 3v-3H6.857V1.714h13.714z" fill="#9147ff"/></svg></span><span class="name">nightowl</span><span class="msg">that last play was crazy <span class="emote">LUL</span></span></div>
+        <div class="row twitch newbie"><span class="plat" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M11.571 4.714h1.715v5.143H11.57zm4.715 0H18v5.143h-1.714zM6 0L1.714 4.286v15.428h5.143V24l4.286-4.286h3.428L22.286 12V0zm14.571 11.143l-3.428 3.428h-3.429l-3 3v-3H6.857V1.714h13.714z" fill="#9147ff"/></svg></span><span class="name">newfriend</span><span class="msg">hi everyone, first time here!</span></div>
+        <div class="row combo"><span class="msg">Emote combo <span class="emote">KEKW</span> ×24 and still going!</span></div>
+      </div>
+      <p class="feed-cap">Both chats, one feed. That is it.</p>
+
+      <!-- Big turn-on button -->
+      <div class="cta">
+        <div class="state-line" id="stateLine"><span class="lamp"></span><span id="stateText">Combined chat is OFF right now</span></div>
+        <button id="turnOn" type="button">Turn on combined chat</button>
+        <p class="cta-note" id="ctaNote">One tap. That is all. It turns on right here — no settings hunt.</p>
+        <a id="goKick" href="https://kick.com" target="_blank" rel="noopener">Go to Kick
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+        </a>
+        <button id="turnOff" class="turn-off" type="button">Clicked by mistake? Turn combined chat off again</button>
+      </div>
+
+
+      <!-- ================= WHAT'S NEW IN 1.2.0 ================= -->
+      <section aria-labelledby="new-h" id="whatsnew">
+        <h2 id="new-h">What&rsquo;s new in 1.2.0</h2>
+        <p class="sub">This update makes the chat summary much better, and fixes a few things that were annoying.</p>
+
+        <div class="feat">
+          <div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#53fc18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 4.6L18.5 9l-4.7 1.4L12 15l-1.8-4.6L5.5 9l4.7-1.4L12 3Z"/><path d="M18.5 15.5l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8.8-2Z"/></svg></div>
+          <div>
+            <h3>Better chat summary</h3>
+            <p>The summary is now <strong>4–5 sentences</strong>, refreshed <strong>every 2 minutes</strong> (was 5), and it refreshes right away when chat suddenly speeds up. You can pick the AI model in Settings — <strong>Fast or Smart</strong>. Without a key, the local summary now names the top emote with its real count and quotes a real repeated message. There is also a <strong>Copy button</strong> on the summary bar.</p>
+          </div>
+        </div>
+
+        <div class="feat">
+          <div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#53fc18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg></div>
+          <div>
+            <h3>Scrolling up pauses the chat</h3>
+            <p>Scrolling up now really pauses the feed. A <strong>&ldquo;N new messages&rdquo;</strong> button appears — tap it, or scroll back down to the bottom, to jump back to live.</p>
+          </div>
+        </div>
+
+        <div class="feat">
+          <div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#53fc18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 11h16M4 16h10"/></svg></div>
+          <div>
+            <h3>Real compact chat</h3>
+            <p>Compact chat now shrinks the message font to about <strong>90%</strong> and makes emotes smaller too, and the summary bar gets smaller as well. Turn it on in Settings or the K panel.</p>
+          </div>
+        </div>
+
+        <div class="feat">
+          <div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#53fc18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4h4v5l4-5h5l-6 8 6 8h-5l-4-5v5H6z" fill="#53fc18" stroke="none"/></svg></div>
+          <div>
+            <h3>Kick rows now show a Kick logo</h3>
+            <p>In combined chat, Kick messages now show a small <strong>green Kick logo</strong>, just like Twitch messages show a Twitch logo — so you can tell at a glance which chat a message came from.</p>
+          </div>
+        </div>
+
+        <div class="feat">
+          <div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#53fc18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10.2 9.3v5.4l4.8-2.7-4.8-2.7Z" fill="#53fc18" stroke="none"/></svg></div>
+          <div>
+            <h3>K button stays out of the player</h3>
+            <p>The K button only lives in Kick&rsquo;s top bar now. In theatre mode there is simply no K button floating over the player — it comes back on its own when you leave theatre mode. It sits on the <strong>right of the button next to it</strong>, with the same even space on both sides, so the top bar looks tidy.</p>
+          </div>
+        </div>
+
+        <div class="feat">
+          <div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#53fc18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 3.5v2.6M12 17.9v2.6M3.5 12h2.6M17.9 12h2.6M6 6l1.8 1.8M16.2 16.2 18 18M18 6l-1.8 1.8M7.8 16.2 6 18"/></svg></div>
+          <div>
+            <h3>Settings, redesigned</h3>
+            <p>Settings is now <strong>dark and Kick-green, with tabs</strong> instead of one long page: Quick, Chat, AI features, Filtering, Highlights, Player, Diagnostics and Backup. The most-used settings are on the Quick tab first, every setting has one short plain line explaining it, and there is a <strong>search box</strong> to find any setting. List fields are tucked behind &ldquo;Edit lists&rdquo; until you need them, and each tab has its own <strong>Reset this section</strong> button.</p>
+          </div>
+        </div>
+
+        <div class="feat">
+          <div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#53fc18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
+          <div>
+            <h3>This welcome page now works properly</h3>
+            <p>The buttons on this page did nothing in a real install before — the page&rsquo;s code was blocked by Chrome. That is fixed: <strong>Turn on, Turn off and Open settings work</strong> now.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= FEATURES ================= -->
+      <section aria-labelledby="feat-h">
+        <h2 id="feat-h">What you get</h2>
+        <p class="sub">Everything is simple. Most of it works on its own — you do not have to set anything up.</p>
+
+        <div class="feat">
+          <div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#53fc18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="13" rx="3"/><path d="M8 21h8M9 10h.01M12.5 10h.01M16 10h.01M9.5 13.5c.8.7 1.6 1 2.5 1s1.7-.3 2.5-1"/></svg></div>
+          <div>
+            <h3>All the emotes, in both chats</h3>
+            <p>Emotes from <strong>7TV, BTTV and FFZ</strong> show as pictures in Kick chat and in Twitch chat, the same size in both.</p>
+          </div>
+        </div>
+
+        <div class="feat">
+          <div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#53fc18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h9M8.5 4v2c0 3.5-2 6.5-4 8M6 9.5c.8 2.3 2.6 4.6 5 6"/><path d="M13 20l4.5-9L22 20M14.8 16.5h5.4"/></svg></div>
+          <div>
+            <h3>Tap a message to translate it</h3>
+            <p>A message in a language you do not know turns into English, right there in the chat.</p>
+          </div>
+        </div>
+
+        <div class="feat">
+          <div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#53fc18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 4.6L18.5 9l-4.7 1.4L12 15l-1.8-4.6L5.5 9l4.7-1.4L12 3Z"/><path d="M18.5 15.5l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8.8-2Z"/></svg></div>
+          <div>
+            <h3>A short summary of the chat</h3>
+            <p>A small bar at the top of the feed tells you, in 4–5 sentences, <strong>what chat is talking about and how it feels</strong>, refreshed every 2 minutes.</p>
+            <p class="opt"><strong>Good to know:</strong> the summary works with no setup. If you want the smarter AI version, you can add a free Gemini key in Settings later. It is <strong>optional — not required</strong>.</p>
+          </div>
+        </div>
+
+        <div class="feat">
+          <div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#53fc18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21c4 0 7-2.9 7-6.8 0-3-2-5-3.4-6.6C14.2 6 13 4.5 13 2.5c-2.8 1.4-4.4 3.8-4.6 6.3-.1 1 .1 2 .4 2.9-.8-.3-1.5-.9-2.1-1.7C5.6 11.4 5 13 5 14.6 5 18.3 8 21 12 21Z"/></svg></div>
+          <div>
+            <h3>Emote combos</h3>
+            <p>When lots of people send the <strong>same emote at the same time</strong>, a combo starts and grows live in the chat.</p>
+          </div>
+        </div>
+
+        <div class="feat">
+          <div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#53fc18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.6"/><path d="M5 20c.8-3.4 3.6-5 7-5s6.2 1.6 7 5"/></svg></div>
+          <div>
+            <h3>New people stand out</h3>
+            <p>When someone writes in Twitch chat <strong>for the first time</strong>, their message gets a bright green mark. (Twitch only — Kick does not share that info yet.)</p>
+          </div>
+        </div>
+
+        <div class="feat">
+          <div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#53fc18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10.2 9.3v5.4l4.8-2.7-4.8-2.7Z" fill="#53fc18" stroke="none"/></svg></div>
+          <div>
+            <h3>Small tools for the player</h3>
+            <p>Little helpers for watching: the player <strong>fixes itself if the stream stalls</strong>, and you can take a screenshot of the stream.</p>
+          </div>
+        </div>
+
+        <div class="feat">
+          <div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#53fc18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 17.5 9.5 12 13 15l7-7.5"/><path d="M4 21h16"/></svg></div>
+          <div>
+            <h3>Help, if something breaks</h3>
+            <p>A small report shows, in plain words, if the chat is healthy — connection, messages, and speed.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= FOOTER LINKS ================= -->
+      <footer>
+        <div class="links">
+          <a class="link-card" href="https://kick.com" target="_blank" rel="noopener">
+            <span class="t"><svg viewBox="0 0 24 24" fill="none" stroke="#53fc18" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4v16M6 12l8-8M6 12l9 8"/></svg>Open Kick</span>
+            <span class="d">Go watch a stream with your new chat.</span>
+          </a>
+          <button class="link-card" type="button" id="openSettings">
+            <span class="t"><svg viewBox="0 0 24 24" fill="none" stroke="#53fc18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 3.5v2.6M12 17.9v2.6M3.5 12h2.6M17.9 12h2.6M6 6l1.8 1.8M16.2 16.2 18 18M18 6l-1.8 1.8M7.8 16.2 6 18"/></svg>Open settings</span>
+            <span class="d">All the switches, in one place. Add your Gemini key here, if you want it.</span>
+          </button>
+          <a class="link-card" href="https://github.com/Cedricweb/kick-companion" target="_blank" rel="noopener">
+            <span class="t"><svg viewBox="0 0 24 24" fill="#53fc18" aria-hidden="true"><path d="M12 2.5a9.5 9.5 0 0 0-3 18.3c.5.1.7-.2.7-.5v-1.7c-2.8.6-3.4-1.2-3.4-1.2-.5-1.2-1.1-1.5-1.1-1.5-.9-.6.1-.6.1-.6 1 .1 1.5 1 1.5 1 .9 1.6 2.4 1.1 3 .9.1-.7.4-1.1.6-1.4-2.2-.2-4.6-1.1-4.6-4.9 0-1.1.4-2 1-2.7-.1-.2-.4-1.2.1-2.6 0 0 .8-.3 2.7 1a9.4 9.4 0 0 1 4.9 0c1.9-1.3 2.7-1 2.7-1 .5 1.4.2 2.4.1 2.6.6.7 1 1.6 1 2.7 0 3.8-2.4 4.7-4.6 4.9.4.3.7.9.7 1.9v2.8c0 .3.2.6.7.5a9.5 9.5 0 0 0-3-18.3Z"/></svg>GitHub</span>
+            <span class="d">Report a bug, or look at the code. It is all open.</span>
+          </a>
+        </div>
+        <p class="rate">Like it? Please rate us: <a href="https://addons.mozilla.org/en-US/firefox/addon/kick-companion/" target="_blank" rel="noopener">AMO (Firefox)</a> &middot; <a href="https://chromewebstore.google.com/detail/kick-companion/faoedjbbfalfepcdpiljcgimkkhohfna" target="_blank" rel="noopener">Chrome Web Store</a></p>
+        <p class="fineprint">Kick Companion is free. No account. No tracking. It only works on Kick pages.</p>
+        <p class="fineprint">Kick Companion is not affiliated with, endorsed by, or sponsored by Kick or Twitch.</p>
+      </footer>
+
+    </div>
+    <div id="toast" role="status" aria-live="polite"></div>
+
+    <script src="defaults.js"></script>
+    <script src="welcome.js"></script>
+  </body>
 </html>

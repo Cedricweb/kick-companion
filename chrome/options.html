@@ -2,114 +2,353 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Kick Companion</title>
+<title>Kick Companion — Settings</title>
 <style>
-  :root { color-scheme: light dark; --accent: #2f9e0f; }
-  body { font: 14px/1.5 system-ui, sans-serif; max-width: 720px; margin: 24px auto; padding: 0 16px; }
-  h1 { font-size: 20px; margin-bottom: 4px; }
-  h2 { font-size: 15px; margin: 28px 0 8px; padding-bottom: 4px; border-bottom: 1px solid #8884; }
-  label { display: block; margin: 8px 0 2px; }
-  label.check { display: flex; gap: 8px; align-items: center; margin: 6px 0; }
-  small { opacity: .7; display: block; }
-  textarea, input[type=text], input[type=number] { width: 100%; box-sizing: border-box; font: inherit; padding: 6px; }
-  input[type=number] { width: 100px; }
+  :root { color-scheme: dark; --green: #53fc18; --bg: #0b0c0e; --card: #141617; --card2: #1a1d1f; --line: #26292b; --fg: #f2f2f2; --mut: #9c9c9d; }
+  * { box-sizing: border-box; }
+  body { font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--fg); max-width: 760px; margin: 24px auto; padding: 0 16px 48px; }
+  header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  h1 { font-size: 22px; margin: 0 0 4px; display: flex; align-items: center; gap: 10px; }
+  h1 .logo { width: 32px; height: 32px; flex: none; border-radius: 8px; }
+  .sub { color: var(--mut); margin: 0 0 16px; font-size: 13px; }
+  button { font: inherit; cursor: pointer; }
+  .welcome-btn { background: var(--green); color: #111; border: 0; border-radius: 8px; padding: 8px 14px; font-weight: 700; flex: none; }
+  .welcome-btn:hover { background: #6dff3a; }
+  #optSearch { width: 100%; padding: 10px 12px; margin: 4px 0 4px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--fg); font: inherit; }
+  #optSearch:focus { outline: 2px solid var(--green); outline-offset: 1px; border-color: var(--green); }
+  .search-count { color: var(--mut); font-size: 13px; margin: 2px 0 10px; min-height: 18px; }
+  .tabs { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0 16px; }
+  .tab-btn { background: var(--card); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; padding: 7px 12px; }
+  .tab-btn:hover { border-color: var(--green); }
+  .tab-btn.active { background: var(--green); color: #111; border-color: var(--green); font-weight: 700; }
+  .tab-panel { display: none; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 6px 16px 16px; }
+  .tab-panel.active { display: block; }
+  body.searching .tab-panel { display: block; }
+  body.searching .tabs { opacity: .5; pointer-events: none; }
+  .tab-panel h2 { font-size: 16px; margin: 14px 0 4px; }
+  .tab-panel h3 { font-size: 14px; margin: 18px 0 4px; color: var(--green); }
+  .setting { padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .setting:last-child { border-bottom: 0; }
+  .setting.search-hidden { display: none; }
+  label.check { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; font-weight: 600; }
+  label.check input { accent-color: var(--green); width: 17px; height: 17px; margin-top: 2px; flex: none; }
+  label.field { display: block; font-weight: 600; margin: 2px 0; }
+  label.field input, label.field select, label.field textarea { display: block; margin-top: 6px; }
+  .hint { color: var(--mut); font-size: 13px; margin: 4px 0 0 27px; }
+  label.field + .hint, .setting > .hint { margin-left: 0; }
+  .hint a { color: var(--green); }
+  textarea, input[type=text], input[type=password], input[type=number], select { width: 100%; box-sizing: border-box; font: inherit; padding: 8px; background: var(--card2); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; }
+  input[type=number] { width: 110px; }
   textarea { min-height: 70px; font-family: ui-monospace, monospace; font-size: 13px; }
-  button { font: inherit; padding: 6px 12px; margin-right: 6px; cursor: pointer; }
-  #status { color: var(--accent); margin-left: 8px; }
+  select { width: auto; max-width: 100%; }
+  .btn { background: var(--card2); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; padding: 7px 12px; margin: 4px 6px 4px 0; }
+  .btn:hover { border-color: var(--green); }
+  .btn:disabled { opacity: .4; cursor: default; }
+  .btn.primary { background: var(--green); color: #111; border-color: var(--green); font-weight: 700; }
+  .section-reset { background: none; color: var(--mut); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; margin-top: 14px; font-size: 13px; }
+  .section-reset:hover { color: var(--green); border-color: var(--green); }
+  details.lists { margin: 10px 0; border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; }
+  details.lists summary { cursor: pointer; font-weight: 600; color: var(--green); }
+  #status { color: var(--green); font-weight: 600; min-height: 20px; display: block; margin: 8px 0; }
+  #logView { max-height: 320px; overflow: auto; white-space: pre-wrap; font-size: 12px; background: var(--card2); border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
+  .note { color: var(--mut); font-size: 13px; }
+  .quick-intro { color: var(--mut); font-size: 13px; margin: 4px 0 6px; }
 </style>
 </head>
 <body>
-<h1>Kick Companion</h1>
-<small>Changes save automatically and apply to open Kick tabs right away. For list fields, put one entry per line. A line written as /pattern/i is treated as a regular expression.</small>
-<small><a href="#" id="showWelcome">Show the welcome page</a> — a first-run tour of the K button, combined chat, summary and translation.</small>
-<span id="status"></span>
+<header>
+  <div>
+    <h1><img class="logo" src="icon-128.png" alt=""> Kick Companion</h1>
+    <p class="sub">Changes save automatically and apply to open Kick tabs right away.</p>
+  </div>
+  <button id="showWelcome" class="welcome-btn" type="button">Welcome page</button>
+</header>
+<span id="status" aria-live="polite"></span>
 
-<h2>Quick panel</h2>
-<label class="check"><input type="checkbox" data-key="ui.showButton"> Show the K button in Kick's top navigation bar that opens a quick panel</label>
+<input type="search" id="optSearch" placeholder="Search settings… e.g. summary, gemini, muted" aria-label="Search settings">
+<p id="searchCount" class="search-count" aria-live="polite"></p>
 
-<label class="check"><input type="checkbox" data-key="ui.showStats"> Show the stream stats overlay (chatters per minute, messages per minute, resolution, buffer, dropped frames)</label>
+<nav class="tabs" role="tablist" aria-label="Settings sections">
+  <button class="tab-btn active" type="button" role="tab" aria-selected="true" data-tab="quick">Quick</button>
+  <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab="chat">Chat</button>
+  <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab="ai">AI features</button>
+  <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab="filtering">Filtering</button>
+  <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab="highlights">Highlights</button>
+  <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab="player">Player</button>
+  <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab="diagnostics">Diagnostics</button>
+  <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab="backup">Backup</button>
+</nav>
 
-<h2>Chat tools</h2>
-<label class="check"><input type="checkbox" data-key="chat.compact"> Compact chat spacing</label>
-<label>Chat text size (percent)<input type="number" min="70" max="200" data-key="chat.fontScale"></label>
-<label class="check"><input type="checkbox" data-key="chat.combinedTwitchChat"> Combined chat: show the streamer's Twitch chat (same channel name) in one shared feed with Kick chat, in true message-time order. Read-only; Twitch rows are marked with a Twitch logo. Off by default.</label>
-<small>Combined chat uses the Twitch channel with the same name as the Kick channel by default. To use a different Twitch channel for one Kick channel, click the Twitch line at the top of the combined chat feed (or its pencil) and enter a name; Reset there goes back to the default. Saved names are part of Export/Import. Emotes: Twitch rows show Twitch, 7TV, BTTV and FFZ emotes, plus Kick emotes seen in Kick chat this session; Kick rows also show Twitch / 7TV / BTTV / FFZ emote words, all at the same capped size (2em tall, 4em wide). Twitch rows are ordered by the time Twitch sent them; the status line shows the Twitch lag when it is over ~0.75s.</small>
-<label class="check"><input type="checkbox" data-key="chat.twitchEvents"> Twitch event rows in combined chat: subs, gifted subs, raids, new-chatter rituals, Bits badges, and moderation (timeouts, bans, deleted messages, slow / subs-only / emote-only mode). One line each, collapsed — click a row for details.</label>
-<label class="check"><input type="checkbox" data-key="chat.twitchColorblind"> Colour-blind-safe Twitch rows: Twitch names use a high-contrast palette, with underlined names</label>
-<label class="check"><input type="checkbox" data-key="summary.enabled"> Chat summary: a pinned 2–3 sentence summary at the top of the combined feed — the mood of chat and the main topics, refreshed every 5 minutes. Needs combined chat on. Off by default.</label>
-<label>Gemini API key (free: <a href="https://aistudio.google.com/" target="_blank" rel="noopener">Google AI Studio</a>, Get API key — no card needed)<input type="password" autocomplete="off" data-key="summary.geminiKey" placeholder="AIza..."></label>
-<small>The key is a secret: anyone with it can use your Gemini quota. It is kept only in this browser profile and is left out of reports and exported settings. Chat text is sent to Google's Gemini API only when a key is set; without a key the summary is written locally in the extension instead. The last summary per channel is saved, so when the stream is offline the bar still shows the recap of the last session. On Google's free tier, your prompts may be used to improve Google's products.</small>
-<label class="check"><input type="checkbox" data-key="translate.enabled"> Tap to translate (combined chat): tap a message to translate it to English, tap again to see the original</label>
-<small>Tapping a message sends its text to MyMemory (api.mymemory.translated.net) — free, no key needed, 5000 free characters a day. Only messages you tap are sent; nothing is translated automatically.</small>
-<label class="check"><input type="checkbox" data-key="combo.enabled"> Emote combo (combined chat): when 10 different people send the same emote within 2 seconds, show a combo badge with a growing counter above the input. Each person counts once per combo. When it ends, one row stays in the feed with the emote, its name and the final count.</label>
-<label class="check"><input type="checkbox" data-key="chat.userLog"> Alt+click a message to see that user's recent messages (mute, highlight or search them from there)</label>
-<label>Always highlight these users (teal)<textarea data-key="highlights.users"></textarea></label>
-<label class="check"><input type="checkbox" data-key="highlights.newChatters"> Mark first-time chatters on Twitch (green edge)</label>
-<small>Twitch only: Twitch tags a user's first message in the channel (first-msg), so that row gets the green edge. Kick has no first-time signal, so Kick rows are never marked. Off by default; works on its own — the Highlights master switch is not needed for this one.</small>
-<label class="check"><input type="checkbox" data-key="ui.hotkeys"> Keyboard shortcuts (outside text fields): S screenshot, L jump to live, / search chat, I stats overlay</label>
+<!-- ================= Quick: the 5 most-used settings ================= -->
+<section class="tab-panel active" data-panel="quick" role="tabpanel">
+  <h2>Most used</h2>
+  <p class="quick-intro">The settings people change most. They live in their own tabs too — changing one here changes it there as well.</p>
+  <div class="setting quick-copy" data-search="combined chat twitch kick feed shared">
+    <label class="check"><input type="checkbox" data-key="chat.combinedTwitchChat"> Combined chat</label>
+    <p class="hint">Twitch chat in the same feed as Kick chat, in true message-time order. Read-only.</p>
+  </div>
+  <div class="setting quick-copy" data-search="chat summary ai gemini recap mood topics">
+    <label class="check"><input type="checkbox" data-key="summary.enabled"> Chat summary</label>
+    <p class="hint">A 4–5 sentence recap at the top of the feed, every 2 minutes. Needs combined chat on.</p>
+  </div>
+  <div class="setting quick-copy" data-search="tap to translate translation mymemory english">
+    <label class="check"><input type="checkbox" data-key="translate.enabled"> Tap to translate</label>
+    <p class="hint">Tap a message to translate it to English, tap again for the original.</p>
+  </div>
+  <div class="setting quick-copy" data-search="compact chat spacing small dense font emotes">
+    <label class="check"><input type="checkbox" data-key="chat.compact"> Compact chat</label>
+    <p class="hint">Tighter rows, smaller text and emotes, so more chat fits on screen.</p>
+  </div>
+  <div class="setting quick-copy" data-search="k button quick panel show button top navigation">
+    <label class="check"><input type="checkbox" data-key="ui.showButton"> Show the K button</label>
+    <p class="hint">The green K button in Kick's top navigation bar, for the quick panel.</p>
+  </div>
+  <button class="section-reset" type="button" data-reset-keys="chat.combinedTwitchChat,summary.enabled,translate.enabled,chat.compact,ui.showButton">Reset this section</button>
+</section>
 
-<h2>Chat filtering</h2>
-<label class="check"><input type="checkbox" data-key="filters.enabled"> Enable filtering</label>
-<label class="check"><input type="checkbox" data-key="filters.hideCommands"> Hide bot commands (messages starting with !)</label>
-<label class="check"><input type="checkbox" data-key="filters.hideBots"> Hide messages from known bots</label>
-<label class="check"><input type="checkbox" data-key="filters.hideLinks"> Hide messages containing links</label>
-<label>Muted words / patterns<textarea data-key="filters.mutedWords"></textarea></label>
-<label>Muted users<textarea data-key="filters.mutedUsers"></textarea></label>
-<label>Bot names<textarea data-key="filters.botNames"></textarea></label>
+<!-- ================= Chat ================= -->
+<section class="tab-panel" data-panel="chat" role="tabpanel">
+  <h2>Chat</h2>
+  <div class="setting" data-search="combined chat twitch kick feed shared true time">
+    <label class="check"><input type="checkbox" data-key="chat.combinedTwitchChat"> Combined chat</label>
+    <p class="hint">Twitch chat in the same feed as Kick chat, in true message-time order. Read-only. Uses the same channel name, unless you set a different Twitch channel from the feed's Twitch line.</p>
+  </div>
+  <div class="setting" data-search="compact chat spacing small dense font emotes">
+    <label class="check"><input type="checkbox" data-key="chat.compact"> Compact chat</label>
+    <p class="hint">Tighter rows, smaller text and emotes, so more chat fits on screen.</p>
+  </div>
+  <div class="setting" data-search="chat text size font scale percent bigger smaller">
+    <label class="field">Chat text size (percent)<input type="number" min="70" max="200" data-key="chat.fontScale"></label>
+    <p class="hint">Bigger or smaller chat text. 100 is normal.</p>
+  </div>
+  <div class="setting" data-search="twitch event rows subs gifted raids bits moderation timeout ban slow sub-only">
+    <label class="check"><input type="checkbox" data-key="chat.twitchEvents"> Twitch event rows</label>
+    <p class="hint">One-line rows for subs, raids, timeouts and bans. Click a row for details.</p>
+  </div>
+  <div class="setting" data-search="colour colorblind color-blind safe twitch names contrast underline">
+    <label class="check"><input type="checkbox" data-key="chat.twitchColorblind"> Colour-blind-safe Twitch rows</label>
+    <p class="hint">High-contrast Twitch name colours, with underlined names.</p>
+  </div>
+  <div class="setting" data-search="emote combo 10 people seconds badge counter">
+    <label class="check"><input type="checkbox" data-key="combo.enabled"> Emote combo</label>
+    <p class="hint">10 different people, same emote, within 2 seconds. One row stays in the feed when it ends.</p>
+  </div>
+  <div class="setting" data-search="user log alt click recent messages history mute highlight search">
+    <label class="check"><input type="checkbox" data-key="chat.userLog"> Alt+click a message for user history</label>
+    <p class="hint">Alt+click a message to see that person's recent messages.</p>
+  </div>
+  <div class="setting" data-search="k button quick panel show button top navigation">
+    <label class="check"><input type="checkbox" data-key="ui.showButton"> Show the K button</label>
+    <p class="hint">The green K button in Kick's top navigation bar, for the quick panel.</p>
+  </div>
+  <div class="setting" data-search="stream stats overlay chatters messages resolution buffer dropped frames">
+    <label class="check"><input type="checkbox" data-key="ui.showStats"> Show the stream stats overlay</label>
+    <p class="hint">Small overlay with chatters, messages and video stats.</p>
+  </div>
+  <div class="setting" data-search="keyboard shortcuts hotkeys screenshot jump live search stats">
+    <label class="check"><input type="checkbox" data-key="ui.hotkeys"> Keyboard shortcuts</label>
+    <p class="hint">S screenshot, L jump to live, / search chat, I stats overlay. Not while typing.</p>
+  </div>
 
-<h2>Chat highlights</h2>
-<label class="check"><input type="checkbox" data-key="highlights.enabled"> Enable highlights</label>
-<label>Your Kick username (needed for mention highlighting)<input type="text" data-key="highlights.myName"></label>
-<label class="check"><input type="checkbox" data-key="highlights.mentions"> Highlight @mentions of you</label>
-<label class="check"><input type="checkbox" data-key="highlights.mods"> Highlight moderators</label>
-<label class="check"><input type="checkbox" data-key="highlights.vips"> Highlight VIPs</label>
-<label class="check"><input type="checkbox" data-key="highlights.subs"> Highlight subscribers / founders</label>
-<label class="check"><input type="checkbox" data-key="highlights.streamer"> Highlight the streamer</label>
-<label>Highlight keywords<textarea data-key="highlights.keywords"></textarea></label>
-<label class="check"><input type="checkbox" data-key="highlights.sound"> Play a sound on mentions and keywords</label>
+  <h3>Deleted messages</h3>
+  <div class="setting" data-search="deleted messages show original text removed">
+    <label class="check"><input type="checkbox" data-key="deletedMessages.enabled"> Show the original text of deleted messages</label>
+    <p class="hint">Shows the original text next to Kick's "Deleted by …" label.</p>
+  </div>
+  <div class="setting" data-search="deleted ai automated moderation removed">
+    <label class="check"><input type="checkbox" data-key="deletedMessages.showAI"> …when removed by AI / automated moderation</label>
+  </div>
+  <div class="setting" data-search="deleted moderator streamer removed">
+    <label class="check"><input type="checkbox" data-key="deletedMessages.showModerators"> …when removed by a moderator or the streamer</label>
+  </div>
+  <div class="setting" data-search="deleted unknown who removed">
+    <label class="check"><input type="checkbox" data-key="deletedMessages.showUnknown"> …when Kick does not say who removed it</label>
+    <p class="hint">Only messages seen live can be shown. Deleted before you opened the channel, or while scrolled up, can't be recovered.</p>
+  </div>
 
-<h2>Deleted messages</h2>
-<label class="check"><input type="checkbox" data-key="deletedMessages.enabled"> Show the original text of deleted messages, after Kick's "Deleted by ..." label</label>
-<label class="check"><input type="checkbox" data-key="deletedMessages.showAI"> ... when removed by AI / automated moderation</label>
-<label class="check"><input type="checkbox" data-key="deletedMessages.showModerators"> ... when removed by a moderator or the streamer</label>
-<label class="check"><input type="checkbox" data-key="deletedMessages.showUnknown"> ... when Kick does not say who removed it</label>
-<small>Kick keeps a deleted message in chat and replaces its text with a label. The extension remembers each message it saw live, so it can show the original text next to that label. Messages deleted before you opened the channel, or while the tab was scrolled up, cannot be recovered.</small>
+  <h3>Clean up the page</h3>
+  <div class="setting" data-search="clutter hide recommended sidebar">
+    <label class="check"><input type="checkbox" data-key="clutter.hideRecommended"> Hide the "Recommended" section</label>
+    <p class="hint">Hides the Recommended section in the sidebar.</p>
+  </div>
+  <details class="lists">
+    <summary>Edit lists</summary>
+    <div class="setting" data-search="extra css selectors hide custom clutter banner">
+      <label class="field">Extra CSS selectors to hide<textarea data-key="clutter.customSelectors"></textarea></label>
+      <p class="hint">One per line. Example: [class*="banner"]. Right-click an element on Kick and choose Inspect to find its selector.</p>
+    </div>
+  </details>
+  <button class="section-reset" type="button" data-reset-keys="chat.compact,chat.fontScale,chat.combinedTwitchChat,chat.twitchEvents,chat.twitchColorblind,combo.enabled,chat.userLog,ui.showButton,ui.showStats,ui.hotkeys,deletedMessages.enabled,deletedMessages.showAI,deletedMessages.showModerators,deletedMessages.showUnknown,clutter.hideRecommended,clutter.customSelectors">Reset this section</button>
+</section>
 
-<h2>Clutter</h2>
-<label class="check"><input type="checkbox" data-key="clutter.hideRecommended"> Hide the "Recommended" section in the sidebar</label>
-<label>Extra CSS selectors to hide<textarea data-key="clutter.customSelectors"></textarea>
-<small>Example: [class*="banner"]. Right-click an element on Kick and choose Inspect to find its selector.</small></label>
+<!-- ================= AI features ================= -->
+<section class="tab-panel" data-panel="ai" role="tabpanel">
+  <h2>AI features</h2>
+  <div class="setting" data-search="chat summary ai gemini recap mood topics repeated question">
+    <label class="check"><input type="checkbox" data-key="summary.enabled"> Chat summary</label>
+    <p class="hint">A 4–5 sentence recap at the top of the feed, every 2 minutes. Needs combined chat on.</p>
+  </div>
+  <div class="setting" data-search="gemini api key google ai studio secret">
+    <label class="field">Gemini API key (free: <a href="https://aistudio.google.com/" target="_blank" rel="noopener">Google AI Studio</a>, Get API key — no card needed)<input type="password" autocomplete="off" data-key="summary.geminiKey" placeholder="AIza..."></label>
+    <p class="hint">Without a key the summary is written locally instead. Keep it secret — anyone with it can use your Gemini quota. It stays in this browser only and is left out of exports and reports.</p>
+  </div>
+  <div class="setting" data-search="summary ai model fast smart gemini flash lite">
+    <label class="field">Summary AI model<select data-key="summary.model"><option value="fast">Fast — Gemini 3.5 Flash Lite (default)</option><option value="smart">Smart — Gemini 3.8 Flash</option></select></label>
+    <p class="hint">Fast is the free-tier default. Smart is bigger and may be slower. Only matters with a key set.</p>
+  </div>
+  <div class="setting" data-search="tap to translate translation mymemory english">
+    <label class="check"><input type="checkbox" data-key="translate.enabled"> Tap to translate</label>
+    <p class="hint">Tap a message to translate it to English, tap again for the original. Only tapped messages are sent, to MyMemory. Free, no key, 5000 characters a day.</p>
+  </div>
+  <button class="section-reset" type="button" data-reset-keys="summary.enabled,summary.geminiKey,summary.model,translate.enabled">Reset this section</button>
+</section>
 
-<h2>Player</h2>
-<label class="check"><input type="checkbox" data-key="player.catchup"> Live catch-up (speed up slightly when buffered far behind live)</label>
-<label>Start catching up when buffer exceeds (seconds)<input type="number" min="2" max="60" data-key="player.maxBuffer"></label>
-<label>Jump to live edge when buffer exceeds (seconds)<input type="number" min="5" max="120" data-key="player.hardSeek"></label>
-<label class="check"><input type="checkbox" data-key="player.stallRecovery"> Auto-recover a frozen stream</label>
-<label class="check"><input type="checkbox" data-key="player.toolbar"> Player toolbar on hover: screenshot, jump to live</label>
-<h2>Log (for improvements)</h2>
-<small>Advanced diagnostics are off by default. When on, the extension records errors, whether Kick's page layout still matches, and short structure samples (tag and class names only, never chat text). Copy the report and paste it to an AI assistant to get fixes and improvements.</small>
-<label class="check"><input type="checkbox" data-key="diagnostics.advanced"> Advanced diagnostics (for bug reports)</label>
-<small>When this is on, the self-check and structure capture run automatically after you open a channel, and the log below is stored. When off, the buttons below are disabled and nothing is stored.</small>
-<p>
-  <button id="structCapture">Run self-check + capture structure from my open Kick tab</button>
-  <small>Records how Kick's page is built and runs a self-check of every feature (chat extraction, live detection, player, overlays, timing, recent actions). Chat text and usernames are never recorded, only lengths and structure. It also happens automatically 20 seconds and 3 minutes after you open a channel, but only while Advanced diagnostics is on.</small>
-</p>
-<p>
-  <button id="logCopy">Copy report</button>
-  <button id="logDownload">Download report</button>
-  <button id="logClear">Clear log</button>
-</p>
-<label>Add a note (something that didn't work or you want improved)
-  <textarea id="noteText" placeholder="e.g. mod highlight doesn't show on VOD chat; I'd like a bigger font"></textarea>
-</label>
-<p><button id="noteAdd">Add note to log</button></p>
-<pre id="logView" style="max-height:320px;overflow:auto;white-space:pre-wrap;font-size:12px;background:#8881;padding:8px;"></pre>
+<!-- ================= Filtering ================= -->
+<section class="tab-panel" data-panel="filtering" role="tabpanel">
+  <h2>Chat filtering</h2>
+  <div class="setting" data-search="enable filtering filter">
+    <label class="check"><input type="checkbox" data-key="filters.enabled"> Enable filtering</label>
+    <p class="hint">Turns all filtering on or off.</p>
+  </div>
+  <div class="setting" data-search="hide bot commands exclamation">
+    <label class="check"><input type="checkbox" data-key="filters.hideCommands"> Hide bot commands</label>
+    <p class="hint">Hides messages starting with !</p>
+  </div>
+  <div class="setting" data-search="hide bots known bot messages">
+    <label class="check"><input type="checkbox" data-key="filters.hideBots"> Hide messages from known bots</label>
+    <p class="hint">Hides messages from known bots.</p>
+  </div>
+  <div class="setting" data-search="hide links messages containing links">
+    <label class="check"><input type="checkbox" data-key="filters.hideLinks"> Hide messages containing links</label>
+    <p class="hint">Hides messages with links.</p>
+  </div>
+  <details class="lists">
+    <summary>Edit lists</summary>
+    <div class="setting" data-search="muted words patterns regex">
+      <label class="field">Muted words / patterns<textarea data-key="filters.mutedWords"></textarea></label>
+      <p class="hint">One word or pattern per line. /pattern/i is a regular expression.</p>
+    </div>
+    <div class="setting" data-search="muted users usernames">
+      <label class="field">Muted users<textarea data-key="filters.mutedUsers"></textarea></label>
+      <p class="hint">One username per line.</p>
+    </div>
+    <div class="setting" data-search="bot names nightbot moobot">
+      <label class="field">Bot names<textarea data-key="filters.botNames"></textarea></label>
+      <p class="hint">One bot name per line.</p>
+    </div>
+  </details>
+  <button class="section-reset" type="button" data-reset-keys="filters.enabled,filters.hideCommands,filters.hideBots,filters.hideLinks,filters.mutedWords,filters.mutedUsers,filters.botNames">Reset this section</button>
+</section>
 
-<h2>Backup</h2>
-<button id="export">Export settings</button>
-<button id="import">Import settings</button>
-<button id="reset">Reset to defaults</button>
-<input type="file" id="file" accept="application/json" hidden>
+<!-- ================= Highlights ================= -->
+<section class="tab-panel" data-panel="highlights" role="tabpanel">
+  <h2>Chat highlights</h2>
+  <div class="setting" data-search="enable highlights highlight">
+    <label class="check"><input type="checkbox" data-key="highlights.enabled"> Enable highlights</label>
+    <p class="hint">Turns all highlighting on or off.</p>
+  </div>
+  <div class="setting" data-search="your kick username mention my name">
+    <label class="field">Your Kick username<input type="text" data-key="highlights.myName"></label>
+    <p class="hint">Needed for mention highlighting.</p>
+  </div>
+  <div class="setting" data-search="highlight mentions at you">
+    <label class="check"><input type="checkbox" data-key="highlights.mentions"> Highlight @mentions of you</label>
+  </div>
+  <div class="setting" data-search="highlight moderators mods">
+    <label class="check"><input type="checkbox" data-key="highlights.mods"> Highlight moderators</label>
+  </div>
+  <div class="setting" data-search="highlight vips vip">
+    <label class="check"><input type="checkbox" data-key="highlights.vips"> Highlight VIPs</label>
+  </div>
+  <div class="setting" data-search="highlight subscribers founders subs">
+    <label class="check"><input type="checkbox" data-key="highlights.subs"> Highlight subscribers / founders</label>
+  </div>
+  <div class="setting" data-search="highlight streamer">
+    <label class="check"><input type="checkbox" data-key="highlights.streamer"> Highlight the streamer</label>
+  </div>
+  <div class="setting" data-search="highlight sound mentions keywords play">
+    <label class="check"><input type="checkbox" data-key="highlights.sound"> Play a sound on mentions and keywords</label>
+  </div>
+  <div class="setting" data-search="first time chatters new green edge twitch">
+    <label class="check"><input type="checkbox" data-key="highlights.newChatters"> Mark first-time chatters (green edge)</label>
+    <p class="hint">Twitch only — Kick has no first-time signal, so Kick rows are never marked. Works on its own, the Highlights master switch is not needed for this one.</p>
+  </div>
+  <details class="lists">
+    <summary>Edit lists</summary>
+    <div class="setting" data-search="highlight keywords words">
+      <label class="field">Highlight keywords<textarea data-key="highlights.keywords"></textarea></label>
+      <p class="hint">One word per line.</p>
+    </div>
+    <div class="setting" data-search="always highlight users teal">
+      <label class="field">Always highlight these users (teal)<textarea data-key="highlights.users"></textarea></label>
+      <p class="hint">One username per line.</p>
+    </div>
+  </details>
+  <button class="section-reset" type="button" data-reset-keys="highlights.enabled,highlights.myName,highlights.mentions,highlights.mods,highlights.vips,highlights.subs,highlights.streamer,highlights.keywords,highlights.sound,highlights.users,highlights.newChatters">Reset this section</button>
+</section>
+
+<!-- ================= Player ================= -->
+<section class="tab-panel" data-panel="player" role="tabpanel">
+  <h2>Player</h2>
+  <div class="setting" data-search="live catch-up catchup speed up buffered behind live">
+    <label class="check"><input type="checkbox" data-key="player.catchup"> Live catch-up</label>
+    <p class="hint">Speeds up a little when the stream falls behind live.</p>
+  </div>
+  <div class="setting" data-search="start catching up buffer exceeds seconds">
+    <label class="field">Start catching up when buffer exceeds (seconds)<input type="number" min="2" max="60" data-key="player.maxBuffer"></label>
+  </div>
+  <div class="setting" data-search="jump to live edge buffer exceeds seconds hard seek">
+    <label class="field">Jump to live edge when buffer exceeds (seconds)<input type="number" min="5" max="120" data-key="player.hardSeek"></label>
+  </div>
+  <div class="setting" data-search="auto recover frozen stream stall recovery">
+    <label class="check"><input type="checkbox" data-key="player.stallRecovery"> Auto-recover a frozen stream</label>
+    <p class="hint">Tries to restart a frozen stream by itself.</p>
+  </div>
+  <div class="setting" data-search="player toolbar hover screenshot jump to live">
+    <label class="check"><input type="checkbox" data-key="player.toolbar"> Player toolbar on hover</label>
+    <p class="hint">Screenshot and jump-to-live buttons when you hover the player.</p>
+  </div>
+  <button class="section-reset" type="button" data-reset-keys="player.catchup,player.maxBuffer,player.hardSeek,player.stallRecovery,player.toolbar">Reset this section</button>
+</section>
+
+<!-- ================= Diagnostics ================= -->
+<section class="tab-panel" data-panel="diagnostics" role="tabpanel">
+  <h2>Diagnostics</h2>
+  <p class="note">Advanced diagnostics are off by default. When on, the extension records errors, whether Kick's page layout still matches, and short structure samples (tag and class names only, never chat text). Copy the report and paste it to an AI assistant to get fixes and improvements.</p>
+  <div class="setting" data-search="advanced diagnostics bug reports log self-check">
+    <label class="check"><input type="checkbox" data-key="diagnostics.advanced"> Advanced diagnostics (for bug reports)</label>
+    <p class="hint">When on, the self-check and structure capture run automatically after you open a channel, and the log below is stored. When off, the buttons below are disabled and nothing is stored.</p>
+  </div>
+  <p>
+    <button id="structCapture" class="btn primary" type="button">Run self-check + capture structure from my open Kick tab</button>
+  </p>
+  <p class="note">Records how Kick's page is built and runs a self-check of every feature (chat extraction, live detection, player, overlays, timing, recent actions). Chat text and usernames are never recorded, only lengths and structure. It also happens automatically 20 seconds and 3 minutes after you open a channel, but only while Advanced diagnostics is on.</p>
+  <p>
+    <button id="logCopy" class="btn" type="button">Copy report</button>
+    <button id="logDownload" class="btn" type="button">Download report</button>
+    <button id="logClear" class="btn" type="button">Clear log</button>
+  </p>
+  <div class="setting" data-search="add note log didn't work want improved">
+    <label class="field">Add a note (something that didn't work or you want improved)
+      <textarea id="noteText" placeholder="e.g. mod highlight doesn't show on VOD chat; I'd like a bigger font"></textarea>
+    </label>
+  </div>
+  <p><button id="noteAdd" class="btn" type="button">Add note to log</button></p>
+  <pre id="logView"></pre>
+  <button class="section-reset" type="button" data-reset-keys="diagnostics.advanced">Reset this section</button>
+</section>
+
+<!-- ================= Backup ================= -->
+<section class="tab-panel" data-panel="backup" role="tabpanel">
+  <h2>Backup</h2>
+  <p class="note">Export leaves out your Gemini key — it stays in this browser only.</p>
+  <p>
+    <button id="export" class="btn" type="button">Export settings</button>
+    <button id="import" class="btn" type="button">Import settings</button>
+    <button id="reset" class="btn" type="button">Reset to defaults</button>
+  </p>
+  <input type="file" id="file" accept="application/json" hidden>
+</section>
 
 <script src="defaults.js"></script>
 <script src="options.js"></script>

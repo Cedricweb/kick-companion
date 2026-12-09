@@ -7,12 +7,96 @@
   font-size: calc(var(--kvx-fs, 1) * .875rem) !important;
   line-height: 1.4 !important;
 }
+/* ---------- Compact chat (1.2.0) ----------
+   Real compact mode, not just spacing: smaller spacing + smaller font +
+   smaller emotes, all together. Manual only (no auto-compact), one setting
+   for all chats, feed cap unchanged at 500. Usernames shrink too — in
+   compact mode the name is not special, it follows the row font.
+   All rules live under .kvx-compact on <html> (toggled in applySettings),
+   so turning the setting off restores everything exactly. */
 .kvx-compact [data-kvx] {
   padding-top: 0 !important;
   padding-bottom: 0 !important;
   margin-top: 0 !important;
   margin-bottom: 0 !important;
 }
+/* Font ~90%: Kick rows (same selectors as the font-scale rule above, so
+   they win at equal specificity because this block comes later; the
+   var(--kvx-fs) factor keeps the user's font-scale setting working). */
+.kvx-compact [data-kvx] .inline-flex,
+.kvx-compact [data-kvx] span[class*="leading-"] {
+  font-size: calc(var(--kvx-fs, 1) * .875rem * .9) !important;
+  line-height: 1.35 !important;
+}
+/* Font ~90%: Twitch rows (built DOM, no explicit font-size of their own, so
+   set it here; .kvx-tw-name inherits it, so usernames shrink to ~90% too). */
+.kvx-compact #kvx-feed .kvx-mrow-twitch {
+  font-size: calc(var(--kvx-fs, 1) * .875rem * .9) !important;
+  line-height: 1.35 !important;
+}
+.kvx-compact #kvx-feed .kvx-tw-line {
+  padding-top: 1px !important;
+  padding-bottom: 1px !important;
+}
+/* Emotes smaller in compact mode: cap 2em tall / 4em wide -> 1.5em / 3em.
+   Kick emotes (same selectors as the base cap above, prefixed with
+   .kvx-compact so they win on specificity). */
+.kvx-compact #channel-chatroom [data-seventv-kick-emote-processed] img,
+.kvx-compact #channel-chatroom img.chat-image,
+.kvx-compact #channel-chatroom img.seventv-emote,
+.kvx-compact #channel-chatroom .seventv-emote-container img,
+.kvx-compact #channel-chatroom .seventv-kick-emote-render img,
+.kvx-compact #channel-chatroom [data-emote-id] img,
+.kvx-compact #kvx-feed .kvx-mrow-kick [data-seventv-kick-emote-processed] img,
+.kvx-compact #kvx-feed .kvx-mrow-kick img.chat-image,
+.kvx-compact #kvx-feed .kvx-mrow-kick img.seventv-emote,
+.kvx-compact #kvx-feed .kvx-mrow-kick .seventv-emote-container img,
+.kvx-compact #kvx-feed .kvx-mrow-kick .seventv-kick-emote-render img,
+.kvx-compact #kvx-feed .kvx-mrow-kick [data-emote-id] img {
+  max-width: 3em !important;
+  max-height: 1.5em !important;
+}
+.kvx-compact #channel-chatroom .seventv-kick-emote-render,
+.kvx-compact #channel-chatroom .seventv-emote-anchor,
+.kvx-compact #channel-chatroom .seventv-emote-container,
+.kvx-compact #channel-chatroom [data-emote-id],
+.kvx-compact #channel-chatroom [class*="56/13"],
+.kvx-compact #channel-chatroom [class*="28/13"],
+.kvx-compact #kvx-feed .kvx-mrow-kick .seventv-kick-emote-render,
+.kvx-compact #kvx-feed .kvx-mrow-kick .seventv-emote-anchor,
+.kvx-compact #kvx-feed .kvx-mrow-kick .seventv-emote-container,
+.kvx-compact #kvx-feed .kvx-mrow-kick [data-emote-id],
+.kvx-compact #kvx-feed .kvx-mrow-kick [class*="56/13"],
+.kvx-compact #kvx-feed .kvx-mrow-kick [class*="28/13"] {
+  max-width: 3em !important;
+  max-height: 1.5em !important;
+}
+/* Twitch / unified emotes in the combined feed: 2em -> 1.5em tall, 4em -> 3em wide. */
+.kvx-compact #kvx-feed .kvx-tw-emote {
+  height: 1.5em !important;
+  max-width: 3em !important;
+}
+/* Badges and the Twitch logo are em-sized, so they shrink with the row font
+   automatically; no separate rule needed. The combo badge and combo-row
+   emote are celebrations, not chat text, so they are left at full size. */
+/* Summary bar smaller in compact mode: tighter padding, 11px text (was 12px),
+   10px meta/detail (was 11px). Buttons keep their size enough to tap, and
+   Copy / refresh / expand all keep working — CSS only, no JS change. */
+.kvx-compact #kvx-feed .kvx-feed-summary {
+  padding: 3px 8px 4px !important;
+  font-size: 11px !important;
+  line-height: 1.35 !important;
+}
+.kvx-compact #kvx-feed .kvx-sum-head { margin-bottom: 2px !important; }
+.kvx-compact #kvx-feed .kvx-sum-meta { font-size: 10px !important; }
+.kvx-compact #kvx-feed .kvx-sum-detail {
+  margin-top: 4px !important;
+  padding-top: 4px !important;
+  font-size: 10px !important;
+  line-height: 1.4 !important;
+  max-height: 100px !important;
+}
+.kvx-compact #kvx-feed .kvx-sum-btn { padding: 1px 6px !important; }
 .kvx-hl-streamer { box-shadow: inset 3px 0 0 #f85149; background: rgba(248, 81, 73, .10) !important; }
 .kvx-hl-mod      { box-shadow: inset 3px 0 0 #3fb950; background: rgba(63, 185, 80, .10) !important; }
 .kvx-hl-vip      { box-shadow: inset 3px 0 0 #f778ba; background: rgba(247, 120, 186, .10) !important; }
@@ -98,7 +182,7 @@
 #kvx-feed .kvx-feed-status.kvx-fs-err { color: #ffb3a7; background: rgba(90, 24, 18, .94); }
 #kvx-feed .kvx-feed-status button { font: inherit; color: #fff; background: #772ce8; border: 0; border-radius: 4px; padding: 2px 8px; cursor: pointer; flex: 0 0 auto; }
 #kvx-feed-pill { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); z-index: 4; padding: 5px 12px; border: 0; border-radius: 14px; font: 600 12px system-ui, sans-serif; color: #fff; background: rgba(60, 60, 66, .96); box-shadow: 0 2px 8px rgba(0, 0, 0, .5); cursor: pointer; }
-#kvx-feed .kvx-mrow-twitch { padding: 4px 12px 4px 9px; line-height: 1.55; overflow-wrap: anywhere; border-left: 3px solid transparent; } /* (1.12.27) no purple edge or tint any more: a Twitch row looks like a Kick row, apart from the logo. The transparent border keeps the text aligned with Kick rows. */
+#kvx-feed .kvx-mrow-twitch { padding: 4px 12px 4px 14px; line-height: 1.55; overflow-wrap: anywhere; border-left: 3px solid transparent; } /* (1.12.27) no purple edge or tint any more: a Twitch row looks like a Kick row, apart from the logo. The transparent border keeps the text aligned with Kick rows. (1.2.0) padding-left was 9px, but the 2026-12-09 live screenshot (image-bc1a770f.png) showed the whole Twitch row ~5px left of Kick rows — Twitch logo glyph at x=5 vs the Kick K glyph at x=10, badges 3px left too — so padding-left is 14px: Twitch rows shift right by exactly the measured gap. System rows (.kvx-mrow-sys) carry the same class, so they shift with it; compact mode sets no padding here, so it inherits the fix. Kick rows are untouched (native formatting is the reference). */
 #kvx-feed .kvx-mrow-kick { border-left: 3px solid transparent; } /* same text alignment as Twitch rows; Kick rows stay otherwise clean */
 #kvx-feed .kvx-tw-bits { background: #9146ff; margin-left: 5px; }
 /* chat summary (1.12.29): pinned bar at the top of the combined feed — sticky under the status line, hides while the diagnostics panel is open */
@@ -129,8 +213,9 @@
 #kvx-feed.kvx-cb .kvx-tw-name { text-decoration: underline; }
 #kvx-feed .kvx-tw-line { display: block; padding: 2px 8px; border-radius: 8px; }
 #kvx-feed .kvx-tw-body { display: inline; white-space: normal; }
-#kvx-feed .kvx-plat { display: inline-block; width: 1.05em; height: 1.05em; margin-right: 5px; vertical-align: -0.17em; background: center / contain no-repeat; }
+#kvx-feed .kvx-plat { display: inline-block; width: 1.05em; height: 1.05em; margin-right: 5px; vertical-align: -0.17em; background: center / contain no-repeat; flex: 0 0 auto; }
 #kvx-feed .kvx-plat-twitch { background-image: url("data:image/png;base64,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"); }
+#kvx-feed .kvx-plat-kick { background-image: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0naHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmcnIHZpZXdCb3g9JzAgMCAxOTggMjI0Jz48cGF0aCBkPSdNMiAwIEw3MSAwIEw3MSA1NiBMMTAxIDU2IEwxMDEgMjUgTDEyNiAyNSBMMTI2IDAgTDE5NSAwIEwxOTUgNzIgTDE3MSA3MiBMMTcxIDk4IEwxNDYgOTggTDE0NiAxMjQgTDE3MSAxMjQgTDE3MSAxNTAgTDE5NSAxNTAgTDE5NSAyMjMgTDEyNiAyMjMgTDEyNiAxOTggTDEwMSAxOTggTDEwMSAxNjcgTDcxIDE2NyBMNzEgMjIzIEwyIDIyMyBaJyBmaWxsPScjNTNmYzE4Jy8+PC9zdmc+"); align-self: center; } /* (1.2.0) Kick logo, same size/spot as the Twitch logo: it shares .kvx-plat (1.05em, margin-right 5px) and sits in-flow as the first item of the header line, inside the row's background; align-self:center centres it on the username line in the header's inline-flex. The earlier 11px gutter variant (absolute, left -14px) sat ~15px left of the Twitch column and outside the hover background — the 2026-12-09 screenshot — and is deleted. */
 #kvx-feed .kvx-tw-badges { display: inline-flex; align-items: center; gap: 2px; margin-right: 4px; vertical-align: middle; }
 #kvx-feed .kvx-tw-badges img { width: 1.38em; height: 1.38em; object-fit: contain; }
 #kvx-feed .kvx-tw-name { font-weight: 700; }

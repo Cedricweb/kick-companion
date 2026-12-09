@@ -353,7 +353,7 @@
       '[data-index]', '.group\\/message', 'button[data-prevent-expand]', '[data-kvx-row]', STD_MSG_SEL, '[class*="chat-entry"]',
       '[class*="chat-entry-username"]', '[class*="chat-entry-content"]', '[class*="badge"]', 'aside', 'nav', 'main',
       '[class*="sidebar"]', 'video', 'iframe', '[role="log"]', '[role="list"]', '[data-testid]', 'textarea',
-      '[contenteditable="true"]'];
+      '[contenteditable="true"]', '#kvx-feed .kvx-mrow-kick', '#kvx-feed .kvx-plat-kick', '#kvx-feed .kvx-plat-twitch'];
     out.selectorMatches = {};
     probes.forEach((p) => {
       try { out.selectorMatches[p] = document.querySelectorAll(p).length; } catch (e) { out.selectorMatches[p] = 'invalid'; }
@@ -791,10 +791,61 @@
           if (sec) {
             sec.classList.add('kvx-hidden');
             sec.dataset.kvxSection = '1';
+            // (1.2.0) Hide the stray line too: the row right after the
+            // Recommended section holds its "Show More" / "Show Less"
+            // buttons, each flanked by a 1px divider (h-px). With the
+            // section gone that row is a lone horizontal line with no
+            // section above it. Mark it the same way, so the restore
+            // loop above brings it back when hideRecommended is off.
+            hideRecommendedRow(sec);
           }
         }
       });
     });
+  }
+
+  // The row belonging to a hidden Recommended section: the next sibling(s)
+  // after the section, up to the next <section> / headed block. It is the
+  // "Show More" / "Show Less" row (testids
+  // sidebar-show-more-recommended-*, sidebar-show-less-recommended), and
+  // optionally a trailing 1px separator if it is the last thing in the
+  // sidebar. Anything else is left alone — in particular the Following
+  // section's own Show More row is never a sibling after Recommended.
+  function hideRecommendedRow(sec) {
+    const isRecRow = (el) => {
+      if (!el || el.nodeType !== 1) return false;
+      const testid = (el.getAttribute && (el.getAttribute('data-testid') || '')) || '';
+      const hasRecBtn = !!el.querySelector(
+        '[data-testid*="recommended"], [data-testid*="Recommended"]');
+      const txt = (el.textContent || '').trim();
+      return hasRecBtn || /show (more|less)/i.test(txt);
+    };
+    const isSeparator = (el) => {
+      if (!el || el.nodeType !== 1) return false;
+      if (el.getAttribute && el.getAttribute('role') === 'separator') return true;
+      if ((el.textContent || '').trim()) return false;
+      return !!el.querySelector('.h-px, [class*="h-px"]') ||
+        (el.className && typeof el.className === 'string' && /(^|\s)h-px(\s|$)/.test(el.className));
+    };
+    const markHidden = (el) => {
+      el.classList.add('kvx-hidden');
+      el.dataset.kvxSection = '1';
+    };
+    let cur = sec.nextElementSibling;
+    for (let i = 0; i < 3 && cur; i++) {
+      if (cur.tagName === 'SECTION') break;
+      if (isRecRow(cur)) {
+        markHidden(cur);
+        // Trailing separator belonging to Recommended: only if it is the
+        // last element in the sidebar, so it cannot belong to a section
+        // that follows.
+        const next = cur.nextElementSibling;
+        if (next && isSeparator(next) && !next.nextElementSibling) markHidden(next);
+        return;
+      }
+      if (isSeparator(cur)) { cur = cur.nextElementSibling; continue; }
+      break;
+    }
   }
 
   let clutterTimer = null;
@@ -879,7 +930,7 @@
     }
   }
 
-  /* ---------- quick panel (floating button) ---------- */
+  /* ---------- quick panel (K button in the top nav) ---------- */
 
   const TOGGLE_GROUPS = [
     ['Chat', [
@@ -905,7 +956,7 @@
       ['chat.twitchColorblind', 'Colour-blind-safe Twitch names', 'High-contrast name palette and underlined names on Twitch rows'],
       ['combo.enabled', 'Emote combo', 'Combined chat: combo badge when 10 people send the same emote in 2 seconds'],
       ['translate.enabled', 'Tap to translate', 'Tap a message in the combined feed to translate it to English; tap again for the original (free, no key)'],
-      ['summary.enabled', 'Chat summary', 'Pinned AI summary of the mood and topics in chat, refreshed every 5 min']
+      ['summary.enabled', 'Chat summary', 'Pinned AI summary of the mood, topics and repeated questions in chat, refreshed every 2 min']
     ]],
     ['Player', [
       ['player.catchup', 'Live catch-up'],
@@ -1111,9 +1162,286 @@
       : 'Session: waiting for live chat';
   }
 
+  // (1.2.0, nav gap) Fixed 32px host: the button must never stretch or
+  // become a flex item that re-distributes a wide nav row.
+  const UI_HOST_CSS = 'all:initial;position:relative;display:inline-flex;align-items:center;justify-content:center;flex:0 0 32px;width:32px;height:32px;margin:0;padding:0;';
+
+  // (1.2.0, stray divider line) Kick puts a thin non-interactive divider
+  // line between some nav items. That line can land between the K button
+  // and the chest / "Claim your reward" button, looking like a stray
+  // vertical line that does nothing when clicked. It is NOT inside our
+  // wrapper (the wrapper holds only the K button and the anchor), so it
+  // must be a sibling element next to the wrapper, or a border on an
+  // element adjacent to it. Hide such a line while the K button is
+  // mounted, and put it back when the button unmounts (theatre mode /
+  // showButton off) — never delete it, never hide a button, and never
+  // touch dividers elsewhere on the page (e.g. the left sidebar's
+  // separators).
+  function isDividerEl(el) {
+    if (!el || el.nodeType !== 1) return false;
+    if (ui && (el === ui.host || el === ui.wrap)) return false;
+    const tag = el.tagName;
+    if (tag === 'BUTTON' || tag === 'A' || tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return false;
+    if (el.querySelector && el.querySelector('button,a,input,select,textarea')) return false;
+    if ((el.textContent || '').trim()) return false;
+    if (el.getAttribute && el.getAttribute('role') === 'separator') return true;
+    const cls = typeof el.className === 'string' ? el.className : '';
+    if (/(^|\s)(w-px|h-px|border-l|border-r|divide-x|divide-y)(\s|$)/.test(cls)) return true;
+    if (cls.indexOf('bg-surface-fg-decorative') !== -1) return true;
+    // Geometric fallback for a bare thin element (in a real browser; in jsdom
+    // nav rects are stubbed to 100x40, so this simply does not fire there).
+    try {
+      const r = el.getBoundingClientRect();
+      if (r && ((r.width > 0 && r.width <= 2 && r.height >= 16) || (r.height > 0 && r.height <= 2 && r.width >= 16))) return true;
+    } catch (_) { /* ignore */ }
+    return false;
+  }
+
+  function hideAdjacentDividers() {
+    if (!ui || !ui.wrap) return;
+    if (!Array.isArray(ui.hiddenDividers)) ui.hiddenDividers = [];
+    if (!Array.isArray(ui.dividerBorders)) ui.dividerBorders = [];
+    // Drop entries Kick already removed from the page (re-rendered nav).
+    ui.hiddenDividers = ui.hiddenDividers.filter((el) => el && el.isConnected);
+    const wrap = ui.wrap;
+    const candidates = [];
+    const push = (el) => { if (el && candidates.indexOf(el) === -1) candidates.push(el); };
+    // Inside the wrapper (between K and the anchor, if Kick ever renders one there).
+    Array.from(wrap.children).forEach((c) => { if (c !== ui.host) push(c); });
+    // Siblings of the wrapper (e.g. a divider inside div.relative next to it).
+    push(wrap.previousElementSibling);
+    push(wrap.nextElementSibling);
+    // Siblings of the wrapper's parent (the div.relative) in the outer nav row.
+    const parent = wrap.parentElement;
+    if (parent && parent !== wrap) {
+      push(parent.previousElementSibling);
+      push(parent.nextElementSibling);
+      Array.from(parent.children).forEach((c) => { if (c !== wrap) push(c); });
+    }
+    let hid = false;
+    candidates.forEach((el) => {
+      if (ui.hiddenDividers.indexOf(el) !== -1) return;
+      if (!isDividerEl(el)) return;
+      try {
+        el.dataset.kvxDivider = '1';
+        el.dataset.kvxDividerDisplay = el.style.display || '';
+        el.style.display = 'none';
+        ui.hiddenDividers.push(el);
+        hid = true;
+      } catch (_) { /* leave Kick's DOM alone */ }
+    });
+    // Border fallback: no divider element found, but the anchor carries a
+    // visible right border (or the host a left border) — that border reads
+    // as a line between the two buttons, since the K button now sits to
+    // the RIGHT of the anchor. Neutralise it, remembering the original so
+    // unmount can restore it.
+    if (!hid && !ui.hiddenDividers.length) {
+      try {
+        const anchor = Array.from(wrap.childNodes).find((n) => n !== ui.host);
+        [
+          [anchor, 'borderRightWidth', 'borderRightStyle', 'borderRight'],
+          [ui.host, 'borderLeftWidth', 'borderLeftStyle', 'borderLeft'],
+        ].forEach(([el, wProp, sProp, cssProp]) => {
+          if (!el || !el.style) return;
+          if (ui.dividerBorders.some((b) => b.el === el && b.prop === cssProp)) return;
+          const cs = getComputedStyle(el);
+          const w = parseFloat(cs[wProp]);
+          if (Number.isFinite(w) && w >= 1 && cs[sProp] && cs[sProp] !== 'none') {
+            ui.dividerBorders.push({ el, prop: cssProp, value: el.style[cssProp] || '' });
+            el.style[cssProp] = '0';
+          }
+        });
+      } catch (_) { /* leave Kick's DOM alone */ }
+    }
+  }
+
+  function restoreDividers() {
+    if (!ui) return;
+    try {
+      (ui.hiddenDividers || []).forEach((el) => {
+        try {
+          if (el.isConnected) {
+            el.style.display = el.dataset.kvxDividerDisplay || '';
+            delete el.dataset.kvxDivider;
+            delete el.dataset.kvxDividerDisplay;
+          }
+        } catch (_) { /* ignore */ }
+      });
+      (ui.dividerBorders || []).forEach((b) => {
+        try { if (b.el && b.el.isConnected) b.el.style[b.prop] = b.value || ''; } catch (_) { /* ignore */ }
+      });
+    } catch (_) { /* ignore */ }
+    ui.hiddenDividers = [];
+    ui.dividerBorders = [];
+  }
+
+  // (1.2.0, chest<->K gap — the syncWrapperGap correction is GONE, see
+  // below) The wrapper's gap is set by the VISIBLE-gap rule, derived
+  // from the live geometry measured pixel by pixel from the user's
+  // screenshot (2026-12-09 ~05:25, image-c4aab68b.png) — NOT from the
+  // chest button's class name, and NOT from a live rect read:
+  //
+  //   7TV square x52-83 (32px) | chest glyph x100-115 (16px) |
+  //   K square x118-149 (32px) | Get KICKs square x172-278.
+  //   Square gaps: 7TV->chest 8px, chest->K 0px, K->Get KICKs 22px.
+  //   Glyph distances: 7TV-square -> chest-glyph 16px,
+  //   chest-glyph -> K-square 2px.
+  //
+  // The chest button is a 32px square with its 16px glyph centred in
+  // it, so the glyph sits 8px inside the button on each side — NOT
+  // 16px, and the button is NOT the 48px its next:size-12 class
+  // suggests. Proof: Get KICKs sits at x172, exactly where a 32px
+  // chest + 8px gaps puts it (52+32+8+32+8+32+8 = 172); a 48px chest
+  // would put it at x188. The earlier 48px assumption (and the test
+  // section built on it) was wrong for the live page.
+  //
+  // With a symmetric 8px inset, the visible distances are:
+  //   7TV-square -> chest-glyph = outerGap + 8
+  //   chest-glyph -> K-square   = 8 + wrapperGap
+  // Those are equal exactly when wrapperGap = outerGap (8px here),
+  // and K -> Get KICKs is then the outer gap too. So the visible-gap
+  // rule IS the outer row gap — but it is derived from the visible
+  // measurement, not assumed from it. That is the whole rule now, and
+  // it is verifiable in the live DOM: wrap.style.gap reads "8px",
+  // never "0px", and host margin-left reads "0px".
+  //
+  // Why the screenshot still looked tight even though the DOM already
+  // read gap:8px / margin:0px: in that screenshot K ALONE is displaced
+  // 14px left of its layout box (correct layout position x132, visual
+  // box x118-149), while every other nav item is exactly at its gap-8
+  // position — Get KICKs included. A wrong gap would have moved the
+  // whole wrapper (and Get KICKs with it); a negative margin on K
+  // would have shrunk the wrapper and moved Get KICKs too. Only a
+  // visual-only offset (transform / translate / left) on the host
+  // itself moves K alone without touching the layout. No current code
+  // path writes such an offset, so it must be a stale inline style
+  // from an older build still in the page's DOM (the browser keeps the old
+  // content script running in already-open tabs until the page is
+  // reloaded — re-loading the extension alone does not re-inject it).
+  // ensureWrapperGap() therefore also clears any transform /
+  // translate / left on the host every tick (below), so the K button
+  // cannot stay displaced. That is static — no rects are read. And
+  // the user must reload the Kick page itself after installing a new
+  // build, or the old content script keeps running in that tab and no
+  // code change in the new build can take effect there at all.
+  //
+  // Why the rect-based correction was removed (live failure 2026-12-09
+  // ~04:58): syncWrapperGap measured the row gap from the rendered
+  // layout and, when the anchor's invisible padding was wider than the
+  // target, wrote wrapper gap 0px plus a negative host margin to
+  // compensate. Its fallback target (Get KICKs left − wrapper right) was
+  // measured against the wrapper's CURRENT width, so once the wrapper
+  // was already narrow the measured "row gap" came out inflated by
+  // exactly the missing gap (16px instead of 8px); need = 16 − 16 = 0,
+  // so it wrote gap:0px AND margin-left:0px — and that state is a fixed
+  // point: every later tick recomputes need=0 from the same corrupted
+  // geometry and leaves it there (reproduced in the harness: gap 0 +
+  // margin 0, stable across ticks, exactly the user's live paste). The
+  // two target sources were also inconsistent (prev-side target =
+  // rowGap + insetLeft, fallback = rowGap), so which branch won on a
+  // given tick flipped the output, and a remount with stale rects once
+  // produced gap 20px — the correction wrote whatever the rects said,
+  // with no clamp. The margin half was additionally fragile: it lived
+  // only as a longhand override on top of UI_HOST_CSS (margin:0), so any
+  // host re-creation / setUIMode cssText reset could leave gap 0 without
+  // its compensating margin. A rule that needs no rects cannot fail any
+  // of those ways.
+  //
+  // The gap lives on the flex row that contains the wrapper — e.g.
+  // div.flex.items-center.gap-2 (8px) — NOT on slot.parent, the anchor's
+  // immediate parent (div.relative), which reports ~0px, and NOT on the
+  // first flex ancestor found walking up: div.relative itself can be a
+  // flex row with its own small column-gap (2px in one test) while
+  // laying out only the wrapper. So only accept a flex ancestor that
+  // actually lays out more than one nav item (≥2 element children, or a
+  // direct child of <nav>); anything narrower is skipped and the walk
+  // continues up. If no outer gap is readable, fall back to 8px so the
+  // buttons never touch.
+  function outerRowGap(fromEl) {
+    try {
+      let el = fromEl;
+      while (el) {
+        if (el.dataset && el.dataset.kvxWrap) { el = el.parentElement; continue; }
+        const cs = getComputedStyle(el);
+        if ((cs.display === 'flex' || cs.display === 'inline-flex')) {
+          const laysOutRow = el.children.length >= 2 ||
+            (el.parentElement && el.parentElement.tagName === 'NAV');
+          if (laysOutRow) {
+            const g = parseFloat(cs.columnGap);
+            if (Number.isFinite(g) && g > 0) return g + 'px';
+          }
+        }
+        el = el.parentElement;
+      }
+    } catch (_) { /* default gap */ }
+    return '8px';
+  }
+  // Visible-gap rule as a plain static value: the wrapper gap is the
+  // outer nav row's gap (8px in the user's layout), because — with the
+  // measured symmetric 8px chest inset — that is exactly the value
+  // that makes the visible distances equal (see the comment above:
+  // 7TV-square -> chest-glyph and chest-glyph -> K-square are both
+  // outerGap + 8px). Clamped so a misread row gap can never write
+  // gap 0px (buttons touching) or a huge gap (K flying off): the
+  // clamp only guards against a bad read, it does not change the
+  // value in the user's layout (8px). No rects are read.
+  function visibleWrapperGap(fromEl) {
+    const row = parseFloat(outerRowGap(fromEl));
+    const g = Number.isFinite(row) && row > 0 ? row : 8;
+    return Math.min(24, Math.max(1, g)) + 'px';
+  }
+  // Plain, idempotent gap rule, applied on every placeUI() tick AFTER
+  // setUIMode() (which resets the host's inline style via cssText, so
+  // anything set here must come after it — and there is nothing fragile
+  // to wipe any more: margin-left is always 0, part of UI_HOST_CSS).
+  // Never writes gap 0px and never writes a negative margin.
+  function ensureWrapperGap() {
+    if (!ui || !ui.wrap || !ui.host || !ui.wrap.isConnected) return;
+    const gap = visibleWrapperGap(ui.wrap.parentElement);
+    if (ui.wrap.style.gap !== gap) ui.wrap.style.gap = gap;
+    if (ui.host.style.marginLeft !== '0px') ui.host.style.marginLeft = '0px';
+    // Clear any visual-only displacement on the host (see the comment
+    // above: the live screenshot showed K's visual box 14px left of
+    // its layout box, with the layout itself exactly at gap-8
+    // positions). A transform / translate / left moves only the
+    // visual box, so it is the only offset that can produce that
+    // state — and our code never writes one, so any such inline style
+    // is stale (an older build, still in the page's DOM). Clearing it
+    // every tick is a no-op in normal operation (the host has none
+    // of these set) and it can never move the layout, because it only
+    // removes a visual offset. Static — no rects are read.
+    try {
+      if (ui.host.style.transform && ui.host.style.transform !== 'none') ui.host.style.transform = 'none';
+      if (ui.host.style.getPropertyValue('translate')) ui.host.style.removeProperty('translate');
+      if (ui.host.style.left) ui.host.style.left = '';
+    } catch (_) { /* leave the host alone */ }
+  }
+
   function unmountUI() {
     if (ui) {
+      // Put back any nav divider line hidden while the button was mounted.
+      restoreDividers();
+      // Put the wrapped nav item back where it was, so no stray wrapper is
+      // left in Kick's nav when the button goes away.
+      try {
+        const wrap = ui.wrap;
+        if (wrap && wrap.isConnected) {
+          const anchor = Array.from(wrap.childNodes).find((n) => n !== ui.host);
+          if (anchor && wrap.parentNode) wrap.parentNode.insertBefore(anchor, wrap);
+          if (anchor && anchor.style) {
+            if (wrap.dataset.kvxMl) anchor.style.marginLeft = '';
+            if (wrap.dataset.kvxMr) anchor.style.marginRight = '';
+            if (wrap.dataset.kvxGrow) anchor.style.flexGrow = '';
+          }
+        }
+      } catch (_) { /* leave Kick's DOM alone */ }
       ui.host.remove();
+      // Now that the host is out, the wrapper is empty: drop it too, so no
+      // stray div is left in Kick's nav.
+      try {
+        const wrap = ui.wrap;
+        if (wrap && wrap.isConnected && !wrap.hasChildNodes()) wrap.remove();
+      } catch (_) { /* leave Kick's DOM alone */ }
       ui = null;
     }
   }
@@ -1127,10 +1455,13 @@
       refreshUI();
       return;
     }
+    // (1.2.0) Nav-only: no visible nav (e.g. theatre mode hides the top bar)
+    // means no K button at all — never fall back to a floating spot over the player.
+    if (!navSlot()) return;
 
     const host = document.createElement('div');
     host.id = 'kvx-ui';
-    host.style.cssText = 'all:initial;position:fixed;left:12px;bottom:12px;z-index:2147483647;';
+    host.style.cssText = UI_HOST_CSS;
     const root = host.attachShadow({ mode: 'open' });
     let version = '';
     try { version = api.runtime.getManifest().version; } catch (e) { /* ignore */ }
@@ -1325,7 +1656,7 @@
     const msg = root.getElementById('msg');
     const flash = (t) => { msg.textContent = t; setTimeout(() => { msg.textContent = ''; }, 1500); };
 
-    ui = { host, root, panel, open: false, tab: 'quick' };
+    ui = { host, root, panel, open: false, tab: 'quick', wrap: null, hiddenDividers: [], dividerBorders: [] };
 
     const setTab = (name) => {
       ui.tab = name;
@@ -1470,7 +1801,46 @@
 
   /* The K button lives inside Kick's top navigation bar (next to the 7TV button).
      Kick re-renders the bar now and then, so the tick below puts it back; if there is
-     no bar on the page it falls back to the old floating spot. */
+     no bar on the page (e.g. theatre mode hides it) there is no button at all —
+     (1.2.0) the old floating bottom-left fallback over the player is removed.
+     (1.2.0, nav gap) The button is never inserted as a new flex item in a wide
+     nav row: Kick's nav uses space-between / a flex spacer, so a new item in
+     the row pushes the next button to the far end and leaves a wide gap.
+     navSlot therefore returns the nav item the button sits next to (the
+     anchor); placeUI wraps the anchor and the button together in a tight
+     inline-flex wrapper that takes the anchor's exact slot, so the nav's
+     flex distribution is exactly as it was without the K button. The K
+     button sits to the RIGHT of the anchor inside the wrapper, and the
+     wrapper's gap is the visible-gap value (see visibleWrapperGap /
+     ensureWrapperGap): in the user's layout that is the outer nav
+     row's gap (8px), which is exactly the value that makes the
+     visible distances on both sides of the chest equal — the chest
+     button is a 32px square with a 16px glyph centred in it (8px
+     inset each side, measured live 2026-12-09), so 7TV-square ->
+     chest-glyph and chest-glyph -> K-square are both outerGap + 8px.
+     A rect-based correction of that gap (syncWrapperGap) was tried
+     and REMOVED: it measured the row gap from the rendered layout,
+     and once the wrapper was already narrow it measured the gap
+     inflated by exactly the missing amount and wrote gap:0px +
+     margin-left:0px into the live DOM — a state it then recomputed
+     every tick and never left (live failure 2026-12-09 ~04:58). The
+     rule now is plain and needs no rects: wrapper gap =
+     visibleWrapperGap(), host margin-left = 0, and any transform /
+     translate / left on the host is cleared (see ensureWrapperGap,
+     applied on every placeUI() tick after setUIMode) — the live
+     screenshot showed K's visual box 14px left of its layout box
+     with the layout itself exactly at gap-8 positions, which only a
+     visual-only offset can produce.
+     (1.2.0) It used to sit to the LEFT, but
+     Kick's chest icon is drawn as two separate white shapes with a gap —
+     a thin vertical bar on the left plus the main gift box — and that left
+     bar looked like a weird line between the K button and the chest.
+     (1.2.0) The anchor is the LAST of the 7TV button and the chest /
+     "Claim your reward" button in DOM order within the nav, so K sits
+     after BOTH of them, immediately before "Get KICKs". Anchoring on 7TV
+     first put K after 7TV but before the chest when both were present
+     ([7TV] [K] [chest] in the user's screenshot) — 7TV loads later than
+     the first DOM paste, so the earlier tests never saw both together. */
   function navSlot() {
     // Kick renders more than one <nav> (one is hidden), so only use a spot that is really on screen.
     const shown = (el) => {
@@ -1480,16 +1850,24 @@
     };
     const navs = Array.from(document.querySelectorAll('nav')).filter(shown);
     for (const nav of navs) {
-      const seven = Array.from(nav.querySelectorAll('[class*="seventv-kick-settings-module"]')).find(shown);
-      if (seven && seven.parentElement) return { parent: seven.parentElement, ref: seven.nextSibling };
+      // querySelectorAll returns document order, so the last candidate is
+      // whichever of 7TV / chest comes later in the nav row.
+      const cands = Array.from(nav.querySelectorAll('[class*="seventv-kick-settings-module"], button[aria-label="Claim your reward"]')).filter(shown);
+      const last = cands[cands.length - 1];
+      if (last && last.parentElement) return { parent: last.parentElement, anchor: last };
     }
     for (const nav of navs) {
       const link = Array.from(nav.querySelectorAll('a[href="/following"]')).find(shown);
-      if (link && link.parentElement) return { parent: link.parentElement, ref: link };
+      if (link && link.parentElement) return { parent: link.parentElement, anchor: link };
     }
+    // Last resort: sit next to a real nav button, never as the first child of
+    // the wide row itself — that put the button at the far left of the row
+    // with the rest of the nav pushed to the far right (the gap in 1.2.0).
     for (const nav of navs) {
       const row = Array.from(nav.children).reverse().find((c) => c.tagName === 'DIV' && shown(c) && c.querySelector('button,a'));
-      if (row) return { parent: row, ref: row.firstChild };
+      if (!row) continue;
+      const btn = Array.from(row.querySelectorAll('button,a')).find(shown);
+      if (btn && btn.parentElement) return { parent: btn.parentElement, anchor: btn };
     }
     return null;
   }
@@ -1498,9 +1876,8 @@
     if (!ui) return;
     ui.inNav = inNav;
     ui.host.toggleAttribute('data-nav', inNav);
-    ui.host.style.cssText = inNav
-      ? 'all:initial;position:relative;display:inline-flex;align-items:center;flex:none;'
-      : 'all:initial;position:fixed;left:12px;bottom:12px;z-index:2147483647;';
+    // (1.2.0) Nav-only: the button is always in the nav. There is no floating mode.
+    ui.host.style.cssText = UI_HOST_CSS;
     ui.panel.classList.toggle('nav', inNav);
     if (ui.open) positionPanel();
   }
@@ -1508,15 +1885,86 @@
   function placeUI() {
     if (!ui) return;
     const slot = navSlot();
-    if (slot) {
-      if (ui.host.parentNode !== slot.parent) slot.parent.insertBefore(ui.host, slot.ref && slot.ref.parentNode === slot.parent ? slot.ref : null);
-      if (!ui.inNav) setUIMode(true);
-    } else {
-      if (ui.inNav || !ui.host.isConnected) {
-        document.documentElement.appendChild(ui.host);
-        setUIMode(false);
-      }
+    if (!slot) {
+      // (1.2.0) No visible nav (e.g. theatre mode): unmount the button instead of
+      // floating it over the player. The 1s tick re-mounts it when the nav returns.
+      unmountUI();
+      return;
     }
+    const anchor = slot.anchor;
+    // Anchor changed since the button was placed (e.g. 7TV loaded after K
+    // was placed on the chest, or the chest appeared after K was placed on
+    // 7TV — the live [7TV] [K] [chest] case): the old wrapper holds the
+    // wrong anchor, so the fast path below would never fire. Unwrap it
+    // first — put its anchor back in its slot, restore any hidden divider,
+    // drop the old wrapper — then fall through and wrap the new anchor.
+    // The host inside the old wrapper is detached with it but is still
+    // our element and is re-inserted into the new wrapper below.
+    if (ui.wrap && ui.wrap.isConnected && !ui.wrap.contains(anchor)) {
+      try {
+        restoreDividers();
+        const oldWrap = ui.wrap;
+        const oldAnchor = Array.from(oldWrap.childNodes).find((n) => n !== ui.host);
+        if (oldAnchor && oldWrap.parentNode) oldWrap.parentNode.insertBefore(oldAnchor, oldWrap);
+        if (oldAnchor && oldAnchor.style) {
+          if (oldWrap.dataset.kvxMl) oldAnchor.style.marginLeft = '';
+          if (oldWrap.dataset.kvxMr) oldAnchor.style.marginRight = '';
+          if (oldWrap.dataset.kvxGrow) oldAnchor.style.flexGrow = '';
+        }
+        oldWrap.remove();
+        ui.wrap = null;
+      } catch (_) { /* leave Kick's DOM alone */ }
+    }
+    // Already placed: the host sits in our wrapper with the current anchor,
+    // and the wrapper sits where the anchor used to sit. The host must be
+    // immediately AFTER the anchor — if an older build left it before the
+    // anchor, move it to the right now.
+    if (ui.wrap && ui.wrap.isConnected && ui.wrap.contains(anchor) &&
+        ui.host.parentNode === ui.wrap && ui.wrap.parentNode === slot.parent) {
+      if (ui.host.previousSibling !== anchor) ui.wrap.insertBefore(ui.host, anchor.nextSibling);
+      hideAdjacentDividers();
+      if (!ui.inNav) setUIMode(true);
+      ensureWrapperGap();
+      return;
+    }
+    // Reuse the wrapper the anchor already lives in (e.g. the nav came back
+    // after theatre mode), otherwise build a tight one around it.
+    let wrap = null;
+    if (anchor.parentElement && anchor.parentElement.dataset && anchor.parentElement.dataset.kvxWrap) {
+      wrap = anchor.parentElement;
+    } else {
+      wrap = document.createElement('div');
+      wrap.dataset.kvxWrap = '1';
+      // (1.2.0, even spacing) The gap inside the wrapper (K <-> anchor)
+      // is the visible-gap value — see visibleWrapperGap(), which
+      // derives it from the measured visible geometry (8px in the
+      // user's layout: the outer row gap, which is exactly the value
+      // that makes the visible distances on both sides of the chest
+      // equal). A hardcoded 16px was only a stopgap and made the
+      // spacing uneven.
+      const gap = visibleWrapperGap(slot.parent);
+      wrap.style.cssText = 'all:initial;display:inline-flex;align-items:center;gap:' + gap + ';flex:0 0 auto;width:auto;height:auto;margin:0;padding:0;';
+      // The wrapper takes the anchor's exact slot in the nav: any auto margin
+      // or flex-grow the anchor had (e.g. margin-left:auto pushing it to the
+      // far right) moves to the wrapper, so the nav layout does not shift.
+      try {
+        const cs = getComputedStyle(anchor);
+        if (cs.marginLeft === 'auto') { wrap.style.marginLeft = 'auto'; anchor.style.marginLeft = '0'; wrap.dataset.kvxMl = '1'; }
+        if (cs.marginRight === 'auto') { wrap.style.marginRight = 'auto'; anchor.style.marginRight = '0'; wrap.dataset.kvxMr = '1'; }
+        const grow = parseFloat(cs.flexGrow);
+        if (Number.isFinite(grow) && grow > 0) { wrap.style.flexGrow = String(grow); anchor.style.flexGrow = '0'; wrap.dataset.kvxGrow = '1'; }
+      } catch (_) { /* keep the anchor's own styles */ }
+      slot.parent.insertBefore(wrap, anchor);
+      wrap.appendChild(anchor);
+    }
+    // The host goes immediately AFTER the anchor inside the wrapper,
+    // so the nav order is [anchor] [K] [next nav item].
+    if (anchor.nextSibling) wrap.insertBefore(ui.host, anchor.nextSibling);
+    else wrap.appendChild(ui.host);
+    ui.wrap = wrap;
+    hideAdjacentDividers();
+    if (!ui.inNav) setUIMode(true);
+    ensureWrapperGap();
   }
 
   function positionPanel() {
@@ -2123,7 +2571,9 @@
       const el = document.getElementById(id);
       out.overlays[id] = el ? { display: el.style.display || 'shown', rect: rectOf(el), parent: el.parentElement ? el.parentElement.tagName.toLowerCase() : '-' } : 'not mounted';
     });
-    if (S.ui.showButton && !document.getElementById('kvx-ui')) warn('K button is enabled but not mounted');
+    // (1.2.0) Only a real problem when a nav is visible: in theatre mode the
+    // button is intentionally unmounted, so no nav means no warning.
+    if (S.ui.showButton && navSlot() && !document.getElementById('kvx-ui')) warn('K button is enabled but not mounted');
     const theatre = document.querySelector('[data-theatre]');
     const seven = document.querySelectorAll('[class*="seventv"]').length;
     out.page = {
@@ -2164,7 +2614,7 @@
       originalTextShown: document.querySelectorAll('[data-kvx-orig]').length
     };
     out.counters = Object.assign({}, counters);
-    out.combinedTwitch = { enabled: !!S.chat.combinedTwitchChat, active: !!feedEl && feedEl.isConnected, feed: 'shared feed over the native Kick list (no iframe, no floating panel)', channel: mergedChannel() || '-', connection: mergedConn, feedEntries: feedEntries.length, twitchEntries: feedEntries.filter((e) => e.kind === 'twitch').length, twitchSysEntries: feedEntries.filter((e) => e.kind === 'twitch-sys').length, twitchLagMs: twitchLag.n ? Math.round(twitchLag.ema) : null, twitchLagMaxMs: twitchLag.max || null, twitchEventsOn: !!S.chat.twitchEvents, twitchColorblindOn: !!S.chat.twitchColorblind, twitchEmoteMapSize: twitchEmoteMap.size, kickEmoteMapSize: kickEmoteMap.size, pinned: feedPinned, combo: { tracked: comboMap.size, active: Array.from(comboMap.values()).filter((c) => c.active).map((c) => c.name + ' x' + c.count) }, diagnostics: mergedDiagnostics || null,
+    out.combinedTwitch = { enabled: !!S.chat.combinedTwitchChat, active: !!feedEl && feedEl.isConnected, feed: 'shared feed over the native Kick list (no iframe, no floating panel)', channel: mergedChannel() || '-', connection: mergedConn, feedEntries: feedEntries.length, twitchEntries: feedEntries.filter((e) => e.kind === 'twitch').length, twitchSysEntries: feedEntries.filter((e) => e.kind === 'twitch-sys').length, twitchLagMs: twitchLag.n ? Math.round(twitchLag.ema) : null, twitchLagMaxMs: twitchLag.max || null, twitchEventsOn: !!S.chat.twitchEvents, twitchColorblindOn: !!S.chat.twitchColorblind, twitchEmoteMapSize: twitchEmoteMap.size, kickEmoteMapSize: kickEmoteMap.size, pinned: feedPinned, feedScroll: (() => { const st = feedViewportStats(); return st ? { top: st.top, height: st.height, view: st.viewH, rowsInView: st.inView, maxRowH: st.maxH, totalRowH: st.totalH, nativeTop: st.nativeTop, nativeHeight: st.nativeHeight, nativeView: st.nativeView, nativeRows: st.nativeRows, nativeMaxH: st.nativeMaxH } : null; })(), combo: { tracked: comboMap.size, active: Array.from(comboMap.values()).filter((c) => c.active).map((c) => c.name + ' x' + c.count) }, diagnostics: mergedDiagnostics || null,
       live: feedDiag ? { ...feedDiag, twitchHidden: { ...feedDiag.twitchHidden }, twitchSys: { ...feedDiag.twitchSys }, twitchEvents: { ...feedDiag.twitchEvents } } : null, warnings: feedDiagWarnings().map((w) => (w.level === 'warn' ? 'WARN ' : 'INFO ') + w.text) };
     if (S.chat.combinedTwitchChat) {
       const d = mergedDiagnostics;
@@ -2330,7 +2780,25 @@
 
     freshQueue = new Map();
     bump('live:pass');
-    if (knownCounts.size && Date.now() >= countQuietUntil) {
+    // (1.2.0) A burst of new rows must not be dropped. When Kick renders its
+    // backlog on load (28 rows at once in the live reports), or fast chat /
+    // a hidden tab delivers >15 new messages between passes, the old code
+    // only bumped 'live:resync' and left freshQueue empty — and mirrorKick
+    // then dropped every one of those rows (not fresh, after the quiet
+    // window), with their signature already stored so they were never
+    // retried, not even on a later re-render. Those rows never entered the
+    // feed, so their Kick logos never appeared anywhere: reproduced in
+    // jsdom with the exact real row structure (28-row burst after the
+    // quiet window -> 0 burst rows in the feed, and touching one later
+    // still did not recover it). A burst seen while pinned to the bottom
+    // IS new content: scroll-up history takes the live:paused branch
+    // instead (atBottom false), and a reflow re-renders the same
+    // fingerprints (total 0). So the resync branch now marks the burst
+    // fresh too. Likewise, if the previous pass saw no rows at all (chat
+    // had not rendered yet at the baseline pass, or the list was emptied),
+    // rows appearing now are new, not the initial backlog — livePassSeen
+    // distinguishes the baseline pass from later ones.
+    if ((knownCounts.size || livePassSeen) && Date.now() >= countQuietUntil) {
       if (!atBottom) bump('live:paused');
       else {
         let total = 0;
@@ -2342,7 +2810,10 @@
             total += d;
           }
         });
-        if (total > 15) bump('live:resync'); // coming back from scrolled-up history, or a page reflow
+        if (total > 15) {
+          bump('live:resync'); // a burst, not scroll-up history (that is live:paused, atBottom false)
+          found.forEach(([fp, d]) => freshQueue.set(fp, d));
+        }
         else {
           found.forEach(([fp, d]) => freshQueue.set(fp, d));
           if (prevBottom) {
@@ -2382,6 +2853,7 @@
     knownCounts = counts;
     prevOrder = order;
     prevBottom = atBottom;
+    livePassSeen = true;
   }
 
   /* ---------- moderation events (local display) ---------- */
@@ -2547,6 +3019,7 @@
   document.addEventListener('visibilitychange', () => { if (!document.hidden) visibleSince = Date.now(); });
   let prevBottom = false;
   let prevOrder = [];
+  let livePassSeen = false; // (1.2.0) the baseline livePass() at init must not mark the backlog fresh; later passes may
   function sweepVanished() {
     const now = Date.now();
     vanished = vanished.filter((v) => now - v.t < 8000);
@@ -2639,15 +3112,18 @@
      before. The feed shows a copy of every processed Kick row plus the Twitch rows, ordered by true message time: Twitch rows carry
      Twitch's tmi-sent-ts, Kick rows the time they were noticed (Kick exposes no server timestamp in the row). A Twitch row that
      arrives late is inserted in time order, not appended at the bottom.
-     Twitch rows carry a Twitch logo and a data-kvx-platform attribute; Kick rows are shown as they are. */
+     Twitch rows carry a Twitch logo and a data-kvx-platform attribute; Kick rows in the combined feed carry the same small Kick logo
+     (green K, same size and spot as the Twitch logo) and data-kvx-platform="kick", so you can tell at a glance which chat a message came from.
+     No text label, no edge or tint on either. */
   const FEED_MAX = 500;           // newest rows kept in the shared feed (older ones are removed from the page)
   let feedEl = null, feedList = null, feedStatusEl = null, feedPill = null, feedRoot = null, feedParent = null, feedResize = null;
   let feedDiagEl = null, feedDiagBtn = null, feedRetryBtn = null, feedDiagOpen = false; // (1.12.25) in-feed diagnostics panel
   let sumEl = null, sumTextEl = null, sumMetaEl = null, sumDetailEl = null, sumHidden = false, sumDetailOpen = false; // (1.12.29) pinned chat summary bar; sumHidden was dropped by the 1.12.37 edit and broke every feed mount in Firefox strict mode (fixed 1.12.38)
   let sumLastAt = 0, sumBusy = false, sumLastLines = []; // last summary time; a summary is already being written
+  let sumRateBaseline = 0, sumLastSpikeAt = 0; // (1.2.0) rolling chat-speed baseline for spike detection
   let feedPending = [], feedIO = null;   // rows waiting to be attached in the next frame; observer that pauses animated emotes outside the view
   let feedEntries = [];            // sorted by t (true message time): { t, arrival, kind:'kick'|'twitch'|'twitch-sys'|'combo', node, fp, src, m, seq }
-  let feedSeeding = false, feedSeq = 0, feedDragging = false, feedLastTop = 0, feedPinned = true, feedUnread = 0, feedFlushQueued = false, feedStart = 0, feedFontAt = 0;
+  let feedSeeding = false, feedSeq = 0, feedDragging = false, feedHover = false, feedLastTop = 0, feedPinned = true, feedUnread = 0, feedFlushQueued = false, feedStart = 0, feedFontAt = 0;
   // (1.12.23) True-time ordering: Twitch latency (arrival - tmi-sent-ts), smoothed, for the status line. Kick has no server time.
   let twitchLag = { ema: 0, n: 0, last: 0, max: 0 };
   // (1.12.25) Combined-chat diagnostics: live counters for the in-feed panel
@@ -2658,7 +3134,7 @@
   // panel stops); "last ago" times tell idle chat apart from a stuck feed.
   let feedDiag = null;
   function diagReset() {
-    feedDiag = { startedAt: Date.now(), kickLive: 0, kickLastAt: 0, twitchLive: 0, twitchLastAt: 0, twitchHidden: {}, twitchFirst1: 0, twitchFirst0: 0, twitchFirstMissing: 0, twitchFirstHl: 0, twitchSys: {}, twitchEvents: {}, twitchDeletedMarked: 0, lateInserts: 0, futureClamped: 0, uniKickInTwitch: 0, uniTwitchInKick: 0, uniEmoteFallback: 0, feedDropped: 0, feedTrimmed: 0, comboRows: 0 };
+    feedDiag = { startedAt: Date.now(), kickLive: 0, kickLastAt: 0, twitchLive: 0, twitchLastAt: 0, twitchHidden: {}, twitchFirst1: 0, twitchFirst0: 0, twitchFirstMissing: 0, twitchFirstHl: 0, twitchSys: {}, twitchEvents: {}, twitchDeletedMarked: 0, lateInserts: 0, futureClamped: 0, uniKickInTwitch: 0, uniTwitchInKick: 0, uniEmoteFallback: 0, feedDropped: 0, feedTrimmed: 0, comboRows: 0, blankRecovered: 0, blankLastAt: 0, blankKind: '', blankMaxH: 0, blankPinned: false, blankCollapsedCount: 0, blankLastCollapsedAt: 0, blankLastEscalationAt: 0, blankClampCount: 0, blankRealRecovered: 0, blankRealKind: '', blankRealLastAt: 0, blankRealMaxH: 0, blankRealPinned: false };
   }
   diagReset();
   // (1.12.24) Twitch first-time fallback: users seen on Twitch this session,
@@ -2735,6 +3211,123 @@
     if (!feedEl || !feedPinned || feedEl.scrollHeight <= feedEl.clientHeight) return;
     feedPinned = false; feedQueueFlush();
   }
+  // Feed viewport measurement, shared by the blank guard and the
+  // diagnostics report (so the next report can prove which container was
+  // blank and whether the guard fired).
+  function feedViewportStats() {
+    if (!feedEl || !feedList) return null;
+    const kids = feedList.children;
+    const viewH = feedEl.clientHeight || 0;
+    const top = feedEl.scrollTop || 0;
+    const bottom = top + viewH;
+    let inView = 0, totalH = 0, maxH = 0, firstBelow = -1, laidOut = false;
+    for (let i = 0; i < kids.length; i++) {
+      const el = kids[i];
+      const h = el.offsetHeight || 0;
+      if (h > 0) laidOut = true;
+      const t = el.offsetTop, b = t + h;
+      if (b > top && t < bottom) { inView++; totalH += Math.min(b, bottom) - Math.max(t, top); if (h > maxH) maxH = h; }
+      else if (firstBelow < 0 && t >= bottom) firstBelow = i;
+    }
+    const root = getChatRoot();
+    let nativeRows = 0, nativeMaxH = 0;
+    if (root) {
+      const rows = root.querySelectorAll('[data-index]');
+      nativeRows = rows.length;
+      for (let i = 0; i < Math.min(rows.length, 50); i++) { const h = rows[i].offsetHeight || 0; if (h > nativeMaxH) nativeMaxH = h; }
+    }
+    return { kids: kids.length, viewH, top, height: feedEl.scrollHeight || 0, bottom, inView, totalH, maxH, firstBelow, laidOut,
+      nativeTop: root ? root.scrollTop || 0 : 0, nativeHeight: root ? root.scrollHeight || 0 : 0, nativeView: root ? root.clientHeight || 0 : 0,
+      nativeRows, nativeMaxH };
+  }
+
+  // (1.2.0, blank-guard fix 2) The first guard only ran while scrolled up
+  // (it returned early when feedPinned) and only detected a viewport with
+  // NO row intersecting it. The live blank on 2026-12-09 happened while
+  // pinned (report: pinned true, native atBottom true, no pill), with rows
+  // in the viewport that had collapsed to their padding height — the
+  // screenshot showed exactly two 8px tinted bands (a mod-highlighted
+  // Twitch row and a system row, both 4px top + 4px bottom padding, content
+  // height 0) and nothing else. Those rows intersect the viewport, so the
+  // old guard saw them and did nothing, and blankRecovered stayed 0. This
+  // version therefore:
+  //  - runs pinned AND unpinned (pinned recovery scrolls to the live edge;
+  //    unpinned recovery never re-pins — it only fixes layout or moves to
+  //    the nearest real row),
+  //  - treats "rows in view but the tallest is under 12px" as blank (a
+  //    real chat row is ~30px tall), and
+  //  - forces a layout reflow (display toggle + font re-sync) for
+  //    collapsed rows, with a 5s cooldown so it retries while the collapse
+  //    persists without toggling every second, and re-clones the visible
+  //    Kick rows after 3 collapsed recoveries in case the clones went stale.
+  function feedBlankGuard() {
+    if (!feedEl || !feedList) return;
+    const kids = feedList.children;
+    const mark = (kind, maxH) => { if (feedDiag) { feedDiag.blankRecovered += 1; feedDiag.blankLastAt = Date.now(); feedDiag.blankKind = kind; feedDiag.blankMaxH = maxH || 0; feedDiag.blankPinned = feedPinned; if (kind !== 'clamp') { feedDiag.blankRealRecovered = (feedDiag.blankRealRecovered || 0) + 1; feedDiag.blankRealKind = kind; feedDiag.blankRealLastAt = Date.now(); feedDiag.blankRealMaxH = maxH || 0; feedDiag.blankRealPinned = feedPinned; } } };
+    // (a) List empty while entries exist: re-queue the live entries for
+    // attach (feedQueueFlush re-applies ordering/trimming) instead of
+    // rebuilding anything.
+    if (!kids.length) {
+      if (feedEntries.length) {
+        feedEntries.forEach((e) => { if (!e.dead && e.node && !e.node.isConnected) { e.attached = false; feedPending.push(e); } });
+        if (feedPending.length) { mark('empty-list', 0); feedQueueFlush(); }
+      }
+      return;
+    }
+    const st = feedViewportStats();
+    if (!st || !st.viewH) return;
+    // jsdom reports offsetHeight 0 for every row, so with no laid-out row
+    // we cannot tell a real collapse from "no layout engine" — skip
+    // rather than "recovering" every second in tests.
+    if (!st.laidOut) return;
+    // (b) ScrollTop beyond the content: clamp it. Pinned, the target is
+    // the bottom anyway, so this is safe in either state.
+    // A 1px overshoot is routine in fast chat: trimming old rows shrinks
+    // the content, so a pinned scrollTop sits past the new bottom for a
+    // moment. Count only a real overshoot (> 8px) as a recovery; smaller
+    // ones are silent clamp adjustments, not blank-chat recoveries, so
+    // they must not trip the warning (live Firefox report 2026-12-09:
+    // 57 clamp "recoveries" in 176s, tallest row 67px, never collapsed).
+    const maxTop = Math.max(0, st.height - st.viewH);
+    if (st.top > maxTop) {
+      feedEl.scrollTop = maxTop;
+      if (st.top - maxTop > 8) mark('clamp', st.maxH);
+      else if (feedDiag) feedDiag.blankClampCount = (feedDiag.blankClampCount || 0) + 1;
+      feedQueueFlush();
+      return;
+    }
+    // (c) No row intersects the viewport: move to the nearest real row.
+    // Unpinned this keeps the user scrolled up (nearest row, not the
+    // bottom); pinned it lands on the live edge.
+    if (st.inView === 0) {
+      const target = st.firstBelow >= 0 ? kids[st.firstBelow].offsetTop : maxTop;
+      feedEl.scrollTop = Math.min(target, maxTop);
+      mark('gap', 0);
+      feedQueueFlush();
+      return;
+    }
+    // (d) Collapsed rows: rows intersect the viewport but the tallest is
+    // under 12px. Scrolling cannot fix this — force a layout reflow, and
+    // if pinned re-seek the live edge. Unpinned: leave scrollTop alone.
+    if (st.maxH < 12) {
+      const now = Date.now();
+      if (feedDiag && now - (feedDiag.blankLastCollapsedAt || 0) < 5000) return;
+      feedList.style.display = 'none';
+      void feedList.offsetHeight; // force reflow
+      feedList.style.display = '';
+      feedSyncFont();
+      if (feedDiag) { feedDiag.blankLastCollapsedAt = now; feedDiag.blankCollapsedCount = (feedDiag.blankCollapsedCount || 0) + 1; }
+      mark('collapsed', st.maxH);
+      // Escalation: after 3 collapsed recoveries the clones themselves
+      // may be stale — re-clone the visible Kick rows from the native list.
+      if (feedDiag && feedDiag.blankCollapsedCount >= 3 && now - (feedDiag.blankLastEscalationAt || 0) > 10000) {
+        feedDiag.blankLastEscalationAt = now;
+        feedEntries.forEach((e) => { if (e.kind === 'kick' && e.src && e.src.isConnected) kickRefresh(e, e.src); });
+      }
+      if (feedPinned) feedEl.scrollTop = feedEl.scrollHeight;
+      feedQueueFlush();
+    }
+  }
 
   function feedSyncFont() {
     if (!feedEl || Date.now() - feedFontAt < 2000) return;
@@ -2800,6 +3393,7 @@
     if (d.initError) w.push({ level: 'warn', text: 'Setup problem: ' + d.initError });
     if (!S.chat.twitchEvents) w.push({ level: 'info', text: 'Twitch event rows are off — subs, raids and moderation rows will not appear.' });
     if (s === 'connected' && !twitchEmoteMap.size) w.push({ level: 'warn', text: 'No Twitch emote map received yet — unified emotes in Kick rows cannot render.' });
+    if ((dg.blankRealRecovered || 0)) w.push({ level: 'warn', text: 'Blank chat guard recovered ' + dg.blankRealRecovered + ' time(s) — last ' + diagAgo(dg.blankRealLastAt) + ' (' + (dg.blankRealKind || '?') + (dg.blankRealPinned ? ', pinned' : ', scrolled up') + ', tallest row in view ' + (dg.blankRealMaxH || 0) + 'px). If this keeps growing, the feed layout is collapsing repeatedly.' });
     return w;
   }
   function feedDiagSections() {
@@ -2827,6 +3421,8 @@
         ['Chat speed', feedRate().toFixed(1) + '/s'],
         ['Dropped / trimmed', dg.feedDropped + ' / ' + dg.feedTrimmed],
         ['Unread (scrolled up)', String(feedUnread) + (feedPinned ? ' · pinned to bottom' : ' · scrolled up')],
+        ['Blank guard', (dg.blankRecovered || 0) + ' recoveries' + (dg.blankRecovered ? ' · last ' + diagAgo(dg.blankLastAt) + ' (' + (dg.blankKind || '?') + (dg.blankPinned ? ', pinned' : ', scrolled up') + ', tallest row ' + (dg.blankMaxH || 0) + 'px)' : ' · none yet') + ((dg.blankClampCount || 0) ? ' · clamp adjustments: ' + dg.blankClampCount : '')],
+        ['Feed scroll', (() => { const st = feedViewportStats(); return st ? 'top ' + st.top + ' / height ' + st.height + ' · view ' + st.viewH + ' · rows in view ' + st.inView + ' · tallest ' + st.maxH + 'px' : '—'; })()],
       ] },
       { sec: 'First-time chatters (Twitch only)', rows: [
         ['first-msg=1', String(dg.twitchFirst1)],
@@ -2916,16 +3512,24 @@
     if (sumEl) sumEl.style.display = (feedDiagOpen || sumHidden || !S.summary || !S.summary.enabled) ? 'none' : ''; // (1.12.29) the summary bar hides while diagnostics is open, so the two sticky bars never overlap
   }
 
-  /* ----- Chat summary (1.12.29) -----
-     Pinned bar at the top of the combined feed: 2-3 sentences on the mood of
-     chat and the main topics, refreshed every 5 minutes (plus a manual
-     refresh button). With a Gemini key the text is written by the AI service
-     (background call, free tier); without a key it is a local template
-     summary built from the same messages, so the bar works with no setup.
-     The last summary per channel is saved, so when the stream is offline
-     the bar still shows the recap of the last session. */
-  const SUMMARY_EVERY_MS = 5 * 60 * 1000; // (1.12.30) was 10 min: summarise the last 5 minutes, every 5 minutes
-  const SUMMARY_WINDOW_MS = 5 * 60 * 1000;
+  /* ----- Chat summary (1.12.29, upgraded 1.2.0) -----
+     Pinned bar at the top of the combined feed: 4-5 sentences on the mood of
+     chat, the main topics and the question chat keeps repeating, refreshed
+     every 2 minutes (plus a manual refresh button, and an immediate refresh
+     when chat speed suddenly jumps). With a Gemini key the text is written
+     by the AI service (background call, free tier, Fast or Smart model as
+     picked in Options); without a key it is a local template summary built
+     from the same messages, so the bar works with no setup. The stream's
+     title/category are passed to the AI as background context only and are
+     never written into the summary text. The last summary per channel is
+     saved, so when the stream is offline the bar still shows the recap of
+     the last session. */
+  const SUMMARY_EVERY_MS = 2 * 60 * 1000; // (1.2.0) was 5 min: summarise the last 2 minutes, every 2 minutes
+  const SUMMARY_WINDOW_MS = 2 * 60 * 1000;
+  const SUMMARY_SPIKE_MIN_RATE = 6; // (1.2.0) spike: chat speed in messages/second that counts as a jump
+  const SUMMARY_SPIKE_RATIO = 2; // …and at least twice the recent baseline speed
+  const SUMMARY_SPIKE_MIN_GAP_MS = 30 * 1000; // at least this long since the last summary before a spike refresh
+  const SUMMARY_SPIKE_COOLDOWN_MS = 60 * 1000; // at least this long between spike refreshes
   const SUMMARY_STALE_MS = 30 * 60 * 1000; // a saved summary older than this is labelled "last session", not just stale
   const SUMMARY_MIN_LINES = 5;
   function summaryCollect() {
@@ -2948,7 +3552,13 @@
     frustrated: ['rip', 'sad', 'unlucky', 'boring', 'dead', 'scam', 'rigged', 'trash', 'worst', 'cringe', 'f'],
     warm: ['love', 'cute', 'wholesome', 'best', 'goat', 'beautiful', 'amazing', 'great', 'nice', 'happy', 'blessed']
   };
-  function summaryLocal(lines) {
+  function summaryLocal(lines, ctx) {
+    // (1.2.0) local summary, built to read almost like the AI one: mood, pace,
+    // top emote with its real count, topics, the question chat keeps repeating,
+    // and one real quoted message. Nothing is invented: every quote and every
+    // question is copied from the messages in this window. The stream context
+    // (title/category) is never printed here — it only keeps the game's name
+    // out of the topic list, so the summary never names the game itself.
     const joined = lines.join(' ').toLowerCase();
     const counts = {};
     for (const [mood, words] of Object.entries(SUMMARY_MOOD)) {
@@ -2961,29 +3571,54 @@
     let mood = 'relaxed';
     const best = Object.entries(counts).sort((a, b) => b[1] - a[1])[0];
     if (best && best[1] >= 3) mood = best[0] === 'hyped' ? 'hyped' : best[0] === 'frustrated' ? 'frustrated' : 'warm';
-    const pace = lines.length > 150 ? 'very fast' : lines.length > 60 ? 'fast' : lines.length > 15 ? 'steady' : 'quiet';
+    // counts use the raw window, not the de-duplicated lines summaryCollect
+    // returns: its cap of 3 identical lines would otherwise under-report how
+    // often chat really repeated an emote or a question.
+    const rawLines = [];
+    {
+      const since = Date.now() - SUMMARY_WINDOW_MS;
+      for (let i = feedEntries.length - 1; i >= 0 && rawLines.length < 1000; i--) {
+        const e = feedEntries[i];
+        if (!e || (e.kind !== 'kick' && e.kind !== 'twitch') || !e.t || e.t < since) continue;
+        const tt = String(e.text || '').replace(/\s+/g, ' ').trim();
+        if (!tt || tt.startsWith('!')) continue;
+        rawLines.push(tt);
+      }
+    }
+    const pace = rawLines.length > 60 ? 'very fast' : rawLines.length > 24 ? 'fast' : rawLines.length > 6 ? 'steady' : 'quiet';
+    const catWords = new Set(ctx && ctx.category ? String(ctx.category).toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 4) : []); // category words (e.g. 'just chatting' -> just, chatting)
     const words = {};
     lines.join(' ').toLowerCase().replace(/[^a-z0-9' ]/g, ' ').split(/\s+/).forEach((w) => {
       if (w.length < 3 || SUMMARY_STOP.has(w)) return;
+      if (catWords.has(w)) return; // the stream's game/category is context, not a topic to name
       words[w] = (words[w] || 0) + 1;
     });
     const topics = Object.entries(words).filter(([, c]) => c >= 2).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([w]) => w);
-    // (1.12.37) name the top emote and give one concrete example, so the local summary reads like the AI one
     const emoteCounts = {};
-    (lines.join(' ').match(/\b[A-Z]{3,}\b/g) || []).forEach((w) => { emoteCounts[w] = (emoteCounts[w] || 0) + 1; });
+    (rawLines.join(' ').match(/\b[A-Z]{3,}\b/g) || []).forEach((w) => { emoteCounts[w] = (emoteCounts[w] || 0) + 1; });
     const topEmote = Object.entries(emoteCounts).sort((a, b) => b[1] - a[1])[0];
     const lineCounts = {};
-    lines.forEach((l) => { lineCounts[l] = (lineCounts[l] || 0) + 1; });
+    rawLines.forEach((l) => { lineCounts[l] = (lineCounts[l] || 0) + 1; });
+    const stripEnd = (s) => String(s || '').replace(/[.!?\s]+$/, '').trim();
     let example = '';
     for (const [l, c] of Object.entries(lineCounts).sort((a, b) => b[1] - a[1])) {
       if (c < 2) break; // only quote something chat actually repeated
-      if (l.split(/\s+/).filter((w) => /[a-zA-Z]{3,}/.test(w)).length >= 3 && l.length <= 90) { example = l.length > 80 ? l.slice(0, 77) + '…' : l; example = example.replace(/"/g, "'"); break; }
+      if (l.split(/\s+/).filter((w) => /[a-zA-Z]{3,}/.test(w)).length >= 3 && l.length <= 90) { example = stripEnd(l.length > 80 ? l.slice(0, 77) + '…' : l).replace(/"/g, "'"); break; }
     }
-    let text = 'Chat is ' + mood + ' and moving ' + pace + '. ';
-    if (topEmote && topEmote[1] >= 5 && topEmote[1] / lines.length >= 0.15) text += 'Mostly ' + topEmote[0] + '. ';
-    text += topics.length ? 'The main topics are ' + (topics.length > 1 ? topics.slice(0, -1).join(', ') + ' and ' + topics[topics.length - 1] : topics[0]) + '.' : 'Most messages are emotes and short reactions.';
-    if (example) text += ' e.g. "' + example + '"';
-    return { text, kind: 'local' };
+    // the question chat keeps repeating: a line ending in '?' that appears at least twice
+    const qCounts = {};
+    rawLines.forEach((l) => { if (/\?\s*$/.test(l)) qCounts[l] = (qCounts[l] || 0) + 1; });
+    const topQ = Object.entries(qCounts).filter(([, c]) => c >= 2).sort((a, b) => b[1] - a[1])[0];
+    const s = [];
+    s.push('Chat is ' + mood + ' and moving ' + pace + '.');
+    s.push(topEmote && topEmote[1] >= 5 ? topEmote[0] + ' is the top emote, used ' + topEmote[1] + ' times.' : 'No single emote dominates the chat.');
+    s.push(topics.length ? 'The main topics are ' + (topics.length > 1 ? topics.slice(0, -1).join(', ') + ' and ' + topics[topics.length - 1] : topics[0]) + '.' : 'Most messages are emotes and short reactions.');
+    if (topQ) s.push('Chat keeps asking "' + stripEnd(topQ[0]).replace(/"/g, "'") + '" (×' + topQ[1] + ').');
+    else if (example) s.push('One message that sums it up: "' + example + '".');
+    else s.push('No one question is being repeated.');
+    if (topQ && example) s.push('For example: "' + example + '".');
+    else s.push('Chat sent about ' + Math.max(1, Math.round(rawLines.length / 2)) + ' messages a minute.');
+    return { text: s.slice(0, 5).join(' '), kind: 'local' };
   }
   function summaryRender(text, kind, at, note) {
     if (!sumEl || !sumTextEl || !sumMetaEl) return;
@@ -3003,7 +3638,7 @@
     const counts = {};
     sumLastLines.forEach((l) => { counts[l] = (counts[l] || 0) + 1; });
     const top = Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 8);
-    head.textContent = 'Top messages · ' + sumLastLines.length + ' messages in the last 5 min';
+    head.textContent = 'Top messages · ' + sumLastLines.length + ' messages in the last 2 min';
     sumDetailEl.append(head);
     top.forEach(([l, c]) => {
       const row = document.createElement('div'); row.className = 'kvx-sum-detail-line';
@@ -3023,11 +3658,13 @@
       sumMetaEl = document.createElement('span'); sumMetaEl.className = 'kvx-sum-meta';
       const ref = document.createElement('button'); ref.type = 'button'; ref.className = 'kvx-sum-btn'; ref.textContent = '↻'; ref.title = 'Refresh the summary now';
       ref.addEventListener('click', (e) => { e.stopPropagation(); summaryRun(true); });
+      const cp = document.createElement('button'); cp.type = 'button'; cp.className = 'kvx-sum-btn'; cp.textContent = 'Copy'; cp.title = 'Copy the summary text';
+      cp.addEventListener('click', (e) => { e.stopPropagation(); const txt = sumTextEl ? sumTextEl.textContent : ''; if (!txt) return; const done = () => { cp.textContent = 'Copied'; setTimeout(() => { cp.textContent = 'Copy'; }, 1500); }; if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(done, () => fallbackCopy(txt, done)); else fallbackCopy(txt, done); });
       const det = document.createElement('button'); det.type = 'button'; det.className = 'kvx-sum-btn'; det.textContent = '▾'; det.title = 'Show the messages behind this summary';
       det.addEventListener('click', (e) => { e.stopPropagation(); sumDetailOpen = !sumDetailOpen; det.textContent = sumDetailOpen ? '▴' : '▾'; det.title = sumDetailOpen ? 'Hide the messages behind this summary' : 'Show the messages behind this summary'; if (sumDetailOpen) summaryDetailRender(); if (sumDetailEl) sumDetailEl.style.display = sumDetailOpen ? '' : 'none'; });
       const hide = document.createElement('button'); hide.type = 'button'; hide.className = 'kvx-sum-btn'; hide.textContent = '×'; hide.title = 'Hide the summary bar for now';
       hide.addEventListener('click', (e) => { e.stopPropagation(); sumHidden = true; if (sumEl) sumEl.style.display = 'none'; });
-      head.append(lab, sumMetaEl, det, ref, hide);
+      head.append(lab, sumMetaEl, det, ref, cp, hide);
       sumTextEl = document.createElement('div'); sumTextEl.className = 'kvx-sum-text'; sumTextEl.textContent = 'Collecting chat…';
       sumDetailEl = document.createElement('div'); sumDetailEl.className = 'kvx-sum-detail'; sumDetailEl.style.display = 'none';
       sumEl.append(head, sumTextEl, sumDetailEl);
@@ -3058,6 +3695,29 @@
       await api.storage.local.set({ kvxSummaryLast: all });
     } catch (_) { /* saving the summary is best-effort */ }
   }
+  let sumInfoPromise = null;
+  function summaryChannelContext() {
+    // (1.2.0) stream title/category as background context only — never printed
+    // in the summary. Uses the channel info already available in the tab:
+    // Firefox asks the background (channelInfo), which already has that
+    // lookup. Best-effort and never slow: a lookup that takes over 2s is
+    // skipped for this run and retried next time.
+    if (channelInfo && (channelInfo.title || channelInfo.category)) return Promise.resolve({ title: channelInfo.title || null, category: channelInfo.category || null });
+    if (sumInfoPromise) return sumInfoPromise;
+    const slug = mergedChannel();
+    if (!slug) return Promise.resolve(null);
+    sumInfoPromise = (async () => {
+      try {
+        let data = null;
+        const p = api.runtime.sendMessage({ type: 'channelInfo', slug });
+        const res = p && p.then ? await p : null;
+        data = res && res.ok ? res.data : null;
+        if (data) channelInfo = data;
+        return data ? { title: data.title || null, category: data.category || null } : null;
+      } catch (_) { return null; }
+    })();
+    return Promise.race([sumInfoPromise, new Promise((resolve) => setTimeout(() => resolve(null), 2000))]).then((v) => { if (!v) sumInfoPromise = null; return v; });
+  }
   async function summaryRun(manual) {
     if (!feedEl || !S.summary || !S.summary.enabled || sumBusy) return;
     const lines = summaryCollect();
@@ -3067,11 +3727,12 @@
     }
     sumBusy = true;
     sumLastLines = lines.slice(); // (1.12.37) kept for the expandable detail view
+    const ctx = await summaryChannelContext(); // (1.2.0) stream context for the AI; never printed in the summary
     if (sumMetaEl) sumMetaEl.textContent = 'Updating…';
     const key = String((S.summary && S.summary.geminiKey) || '').trim();
     let res = null;
     if (key) {
-      try { res = await api.runtime.sendMessage({ type: 'kvxChatSummary', channel: mergedChannel(), messages: lines }); } catch (_) { res = null; }
+      try { res = await api.runtime.sendMessage({ type: 'kvxChatSummary', channel: mergedChannel(), messages: lines, model: String((S.summary && S.summary.model) || 'fast'), context: ctx }); } catch (_) { res = null; }
     }
     if (res && res.ok && res.text) {
       sumLastAt = Date.now();
@@ -3079,7 +3740,7 @@
       summarySave(res.text, 'ai');
     } else {
       // no key, or the AI call failed: a local summary is better than nothing
-      const local = summaryLocal(lines);
+      const local = summaryLocal(lines, ctx);
       sumLastAt = Date.now();
       const note = !key ? 'add a Gemini key in Options for AI'
         : !res ? 'AI unreachable (background did not answer)'
@@ -3103,6 +3764,16 @@
     if (!sumEl) { summaryApply(); return; }
     if (sumBusy) return;
     if (!sumLastAt) { if (feedEntries.length >= SUMMARY_MIN_LINES) summaryRun(false); return; }
+    // (1.2.0) spike: chat speed jumped — refresh right away instead of waiting
+    // for the 2-minute timer. Baseline is a slow EMA of the recent speed, so a
+    // channel that is normally fast does not count as spiking all the time.
+    const rate = feedRate();
+    sumRateBaseline = sumRateBaseline ? sumRateBaseline * 0.95 + rate * 0.05 : rate;
+    if (rate >= SUMMARY_SPIKE_MIN_RATE && rate >= SUMMARY_SPIKE_RATIO * sumRateBaseline
+      && Date.now() - sumLastAt >= SUMMARY_SPIKE_MIN_GAP_MS && Date.now() - sumLastSpikeAt >= SUMMARY_SPIKE_COOLDOWN_MS) {
+      const fresh = feedEntries.filter((e) => e.t && e.t > sumLastAt).length;
+      if (fresh >= SUMMARY_MIN_LINES) { sumLastSpikeAt = Date.now(); summaryRun(false); return; }
+    }
     if (Date.now() - sumLastAt >= SUMMARY_EVERY_MS) {
       const fresh = feedEntries.filter((e) => e.t && e.t > sumLastAt).length;
       if (fresh >= SUMMARY_MIN_LINES) summaryRun(false);
@@ -3169,6 +3840,7 @@
   /* ----- Kick rows ----- */
   function kickWrapSync(w, el) {
     w.className = 'kvx-mrow kvx-mrow-kick ' + Array.from(el.classList).filter((c) => c.startsWith('kvx-') && c !== 'kvx-kick-row').join(' ');
+    w.setAttribute('data-kvx-platform', 'kick'); // (1.2.0) Kick rows carry the platform attribute, like Twitch rows
     ['data-kvx', 'data-kvx-why'].forEach((a) => {
       const v = el.getAttribute(a);
       if (v === null) w.removeAttribute(a); else w.setAttribute(a, v);
@@ -3262,11 +3934,105 @@
       try { kickRefresh(e, e.src); } catch (_) { /* row gone */ }
     }
   }
+  // (1.2.0) Kick logo, combined chat only: a Kick row in the shared feed
+  // carries a small green Kick logo, Kick green #53fc18 on a transparent
+  // background, as an inline SVG shape (the blocky K from Kick's own logo,
+  // traced from the green-K image; the WebP has a solid black background
+  // and would show a black square in the row). No text label, no edge or
+  // tint. The spec, per the user (2026-12-09): the SAME size and spot as
+  // the Twitch logo. So the logo is in-flow, the first item of the row's
+  // header line (before the timestamp), at the Twitch logo's size (1.05em,
+  // shared .kvx-plat, 5px gap), inside the row's background — and the
+  // timestamp, badges, username, colon and message shift right by the
+  // logo's width, exactly as Twitch rows shift for their logo. That
+  // supersedes the earlier zero-layout-shift goal. Real Kick rows have
+  // TWO nested inline-flexes (2026-12-09 04:45Z report, chatEntrySamples):
+  // an outer header line [timestamp span, username group, colon span] and
+  // the inner username group [badges, username button]. The username
+  // group is the inline-flex whose DIRECT child is the username button,
+  // so that is what is matched here; its parent is the header line, and
+  // the logo goes first in that line. Why not the gutter: the previous
+  // version put an 11px logo absolutely at left -14px against the header
+  // line — 3px border + 8px px-2 + 8px px-2 - 14px = 5px from the wrapper
+  // edge, while the Twitch logo sits at 3 + 9 + 8 = 20px — so the K sat
+  // ~15px left of the Twitch column and outside the row's hover
+  // background (which starts at 11px), as the user's 2026-12-09
+  // screenshot (image-0407f274.png) showed plainly: K at x=18px, Twitch
+  // logo at x=27px, K ~half the Twitch logo's width. The viewBox is NOT
+  // the cause of the "too tall" look: '0 0 198 224' matches the traced K's
+  // bounds exactly, x 2-195, y 0-223, so the SVG is not stretched; the K
+  // really is taller than wide, 198x224 in the source image too. The logo
+  // only exists in the combined feed, so turning combined chat off removes
+  // it with the feed, and it is re-added on every re-copy (kickRefresh),
+  // so late 7TV renders cannot wipe it.
+  function kickLogoEl() {
+    const logo = document.createElement('span');
+    logo.className = 'kvx-plat kvx-plat-kick';
+    logo.title = 'Kick'; logo.setAttribute('role', 'img'); logo.setAttribute('aria-label', 'Kick');
+    return logo;
+  }
+  function kickMarkRow(c) {
+    if (!c || c.querySelector('.kvx-plat-kick')) return;
+    // The username group is the inline-flex whose DIRECT child is the
+    // username button (the outer header line has no direct button child,
+    // its button is nested inside the username group).
+    const groups = c.querySelectorAll('.inline-flex');
+    let nameGroup = null;
+    for (let i = 0; i < groups.length; i++) {
+      const g = groups[i];
+      for (let j = 0; j < g.children.length; j++) {
+        if (g.children[j].tagName === 'BUTTON') { nameGroup = g; break; }
+      }
+      if (nameGroup) break;
+    }
+    if (nameGroup && nameGroup.parentElement) {
+      const parent = nameGroup.parentElement;
+      // Real Kick rows: the username group's parent is the outer header
+      // line (an inline-flex). The logo goes IN-FLOW as the header line's
+      // first child, before the timestamp — the same column the Twitch
+      // logo sits in on Twitch rows (first child of .kvx-tw-line), at the
+      // same size (1.05em, shared .kvx-plat) and gap (5px). Left inset:
+      // Kick rows are the reference — their logo sits at 3px border + 8px
+      // group/message px-2 + 8px w-full px-2 from the wrapper edge. Twitch
+      // rows were 5px left of that in the user's 2026-12-09 screenshot
+      // (Twitch logo glyph x=5 vs Kick K glyph x=10), so Twitch rows now
+      // have 14px left padding instead of 9px (content.css, .kvx-mrow-twitch),
+      // shifting them right by exactly the measured gap. Do not re-derive
+      // the two insets from a paper model here: an earlier "Kick 19px vs
+      // Twitch 20px, line up within 1px" claim was proved wrong by that
+      // same screenshot, so the alignment is calibrated to the measured
+      // live gap, not the model. Both logos sit inside their row's
+      // background (the hover background starts at 11px). The timestamp, badges, username,
+      // colon and message all shift right by the logo's width + gap —
+      // that is correct, Twitch rows shift by the same amount for their
+      // logo. (The earlier gutter version put an 11px logo at left -14px
+      // against the header line, i.e. 5px from the wrapper edge: 15px
+      // left of the Twitch column and outside the hover background,
+      // which the 2026-12-09 screenshot showed plainly.)
+      if (parent.classList.contains('inline-flex')) {
+        parent.insertBefore(kickLogoEl(), parent.firstChild);
+        return;
+      }
+      // Simplified/legacy rows: no outer header line, so there is no
+      // timestamp to sit after — the logo goes in-flow immediately
+      // before the username group, first in the line, same size.
+      parent.insertBefore(kickLogoEl(), nameGroup);
+      return;
+    }
+    // Legacy rows with no username group: put it just before the message body.
+    const body = c.querySelector('span[class*="leading-"], [class*="chat-entry-content"]');
+    if (body && body.parentElement) { body.parentElement.insertBefore(kickLogoEl(), body); return; }
+    // Last resort: first child of the clone's inner content — never the
+    // clone itself, whose first child is a block wrapper (a logo there
+    // renders on its own line above the row).
+    const inner = c.querySelector('.w-full, [class*="chat-entry"]');
+    if (inner) { inner.insertBefore(kickLogoEl(), inner.firstChild); }
+  }
   function kickNode(el) {
     const w = document.createElement('div');
     kickWrapSync(w, el);
     const inner = el.firstElementChild;
-    if (inner) { const c = inner.cloneNode(true); c.querySelectorAll('[id]').forEach((n) => n.removeAttribute('id')); kickCleanClone(c); unifyKickClone(c, true); w.appendChild(c); }
+    if (inner) { const c = inner.cloneNode(true); c.querySelectorAll('[id]').forEach((n) => n.removeAttribute('id')); kickCleanClone(c); unifyKickClone(c, true); kickMarkRow(c); w.appendChild(c); }
     return w;
   }
   function kickRefresh(entry, el) {
@@ -3276,6 +4042,7 @@
     const c = inner.cloneNode(true); c.querySelectorAll('[id]').forEach((n) => n.removeAttribute('id'));
     kickCleanClone(c);
     unifyKickClone(c);
+    kickMarkRow(c); // re-copy wipes the row's children, logo included: put it back first
     entry.node.replaceChildren(c);
     // (1.12.39) a re-copy wipes a translated body: re-apply it when the source
     // text is unchanged; if the source changed, the old translation is stale
@@ -3307,6 +4074,14 @@
     if (!mem || (!mem.text && !mem.user)) return;
     learnKickEmotes(el); // Kick emotes seen here become usable in Twitch rows (item 8)
     let entry = feedSrc.get(el);
+    // (1.2.0) unmountFeed() clears feedEntries but not feedSrc: after
+    // toggling combined chat off and back on, the re-seed found the stale
+    // entry for a row, refreshed its detached node and returned — so the
+    // row never came back and the feed remounted empty. A live entry is
+    // always in feedEntries (feedInsert splices it in synchronously, even
+    // before its node is attached), so an entry missing from feedEntries
+    // is stale: drop it and fall through to creating a fresh entry.
+    if (entry && !feedEntries.includes(entry)) { feedSrc.delete(el); entry = null; }
     // same message whose emotes/badges were drawn after the first pass (the fingerprint changes, the message does not)
     const norm = feedNorm(mem.text);
     const age = entry ? Date.now() - entry.t : 0;
@@ -3328,6 +4103,23 @@
           if (!om || om.fp !== e.fp) { feedSrc.set(el, e); e.src = el; e.fp = mem.fp; return; } // old row no longer shows it: the message just moved
         }
       }
+    }
+    // (1.2.0) A message already in the feed must not be mirrored a second
+    // time when its row reappears (scrolling back down, a re-render, a
+    // resync burst): re-point the existing entry at the row that shows it
+    // now, and refresh it — but only when the entry's old row no longer
+    // shows that message (disconnected, or recycled to another message).
+    // If the old row still shows it, this is a genuine repeat (same user,
+    // same text, sent twice) and it gets its own entry below.
+    for (let i = feedEntries.length - 1; i >= 0; i--) {
+      const e = feedEntries[i];
+      if (e.kind !== 'kick' || e.fp !== mem.fp) continue;
+      const om = e.src && e.src.isConnected ? rowMem.get(e.src) : null;
+      if (!om || om.fp !== e.fp) {
+        feedSrc.set(el, e); e.src = el; e.fp = mem.fp; e.idx = idx0;
+        kickRefresh(e, el); comboKick(e); return;
+      }
+      break; // still shown by its original row: a genuine repeat, add a new entry
     }
     entry = { t, seq: ++feedSeq, kind: 'kick', node: kickNode(el), fp: mem.fp, user: mem.user, text: mem.text, norm, idx: idx0, src: el, sig: '', live: !!fresh && !feedSeeding };
     feedSrc.set(el, entry);
@@ -3888,11 +4680,24 @@
 
   /* ----- lifecycle ----- */
   function feedPointerUp() { feedDragging = false; }
+  // (1.2.0) Keyboard scroll-up unpins even when the feed is not focused
+  // (it usually is not — focus is on the page or the chat input, so the
+  // feed's own keydown listener never fires). This window handler only
+  // fires while the pointer is over the feed or focus is inside it, and
+  // never while typing in an input, textarea or the chat box.
+  function feedKeyUp(e) {
+    if (e.key !== 'PageUp' && e.key !== 'ArrowUp' && e.key !== 'Home') return;
+    const t = e.target;
+    if (t && t.closest && t.closest('input, textarea, [contenteditable="true"]')) return;
+    if (feedEl && (feedHover || feedEl.contains(document.activeElement))) feedUserUp();
+  }
   function unmountFeed() {
     if (feedResize) { try { feedResize.disconnect(); } catch (_) { /* ignore */ } feedResize = null; }
     if (feedIO) { try { feedIO.disconnect(); } catch (_) { /* ignore */ } feedIO = null; }
     feedPending = [];
     window.removeEventListener('pointerup', feedPointerUp, true);
+    window.removeEventListener('keydown', feedKeyUp);
+    feedHover = false;
     if (feedEl) feedEl.remove();
     if (feedPill) feedPill.remove();
     if (feedRoot) feedRoot.classList.remove('kvx-native-under');
@@ -3925,18 +4730,28 @@
     feedList = document.createElement('div'); feedList.className = 'kvx-feed-list';
     feedPill = document.createElement('button'); feedPill.type = 'button'; feedPill.id = 'kvx-feed-pill'; feedPill.style.display = 'none';
     feedPill.addEventListener('click', () => { feedPinned = true; feedFlush(); });
+    feedPill.addEventListener('wheel', (e) => { if (e.deltaY < 0) feedUserUp(); }, { passive: true }); // the pill sits outside the feed: wheel over it must unpin too
     feedEl.append(feedStatusEl, feedEditEl, feedDiagEl, feedList);
-    feedLastTop = 0; feedDragging = false;
+    feedLastTop = 0; feedDragging = false; feedHover = false;
     feedEl.addEventListener('wheel', (e) => { if (e.deltaY < 0) feedUserUp(); }, { passive: true });
     feedEl.addEventListener('touchmove', () => { feedDragging = true; }, { passive: true });
     feedEl.addEventListener('touchend', () => { feedDragging = false; }, { passive: true });
     feedEl.addEventListener('pointerdown', (e) => { if (e.target === feedEl) feedDragging = true; }, { passive: true }); // scrollbar drag
     window.addEventListener('pointerup', feedPointerUp, true);
-    feedEl.addEventListener('keydown', (e) => { if (e.key === 'PageUp' || e.key === 'ArrowUp' || e.key === 'Home') feedUserUp(); });
+    feedEl.addEventListener('pointerenter', () => { feedHover = true; });
+    feedEl.addEventListener('pointerleave', () => { feedHover = false; });
+    window.addEventListener('keydown', feedKeyUp);
     feedEl.addEventListener('scroll', () => {
-      const top = feedEl.scrollTop, movedUp = top < feedLastTop - 1;
+      const top = feedEl.scrollTop, movedUp = top < feedLastTop - 1, movedDown = top > feedLastTop + 1;
       feedLastTop = top;
-      if (feedBottomGap() < 30) { if (!feedPinned) { feedPinned = true; feedUnread = 0; feedQueueFlush(); } }
+      // (1.2.0) Re-pin only when the user scrolls DOWN to the bottom. Before
+      // this, any scroll ending within 30px of the bottom re-pinned — so a
+      // trackpad nudge or a small wheel notch UP (gap still < 30) unpinned
+      // and then instantly re-pinned, and the feed looked like it never
+      // paused. An upward scroll can never re-pin now; a layout change
+      // (trim / late emote / reflow) that moves the top up cannot re-pin
+      // either, because it did not move down.
+      if (movedDown && feedBottomGap() < 30) { if (!feedPinned) { feedPinned = true; feedUnread = 0; feedQueueFlush(); } }
       else if (feedDragging && movedUp) feedUserUp();
     }, { passive: true });
     feedEl.addEventListener('click', onFeedClick, true);
@@ -3950,7 +4765,7 @@
     feedQueueFlush();
     return true;
   }
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && feedEl) { feedFlushQueued = false; feedFlush(); } });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && feedEl) { feedFlushQueued = false; feedFlush(); feedBlankGuard(); } });
   function stopMergedPanel() {
     if (mergedStartedFor) { try { api.runtime.sendMessage({ type: 'kvxMergedTwitchStop' }); } catch (_) { /* extension reloaded */ } }
     mergedStartedFor = ''; mergedStartedTwitch = ''; mergedDiagnostics = null; mergedConn = { state: 'off', error: '', login: '' };
@@ -4005,6 +4820,7 @@
     }
     setFeedStatus();
     if (feedDiagOpen) renderFeedDiag(); // panel refreshes live while open (mergedTick runs every second)
+    if (mounted) feedBlankGuard(); // blank-window recovery, once a second (runs pinned and unpinned; no-op without layout)
     // Kick's own (hidden) list must stay at the bottom or it stops rendering new messages and the feed would only get Twitch rows
     if (mounted && feedRoot && feedPinned && feedRoot.scrollHeight - feedRoot.scrollTop - feedRoot.clientHeight > 150) feedRoot.scrollTop = feedRoot.scrollHeight;
     for (let i = feedEntries.length - 1, n = 0; i >= 0 && n < 40; i--, n++) { const e = feedEntries[i]; if (e.kind === 'kick' && Date.now() - e.t < 15000) kickResync(e); }
@@ -4111,7 +4927,9 @@
       safeStats();
       dropTick += 1;
       if (searchUI && searchUI.host.style.display !== 'none') positionSearch();
-      if (ui) placeUI();
+      // (1.2.0) Nav-only K button: re-mount when the nav returns (e.g. leaving
+      // theatre mode), re-place when Kick re-renders the bar.
+      if (S.ui.showButton) { mountUI(); if (ui) placeUI(); }
       if (ui && ui.open) refreshUI();
     }, 1000);
     scheduleDiagnose();

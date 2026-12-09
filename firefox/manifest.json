@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Kick Companion",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Kick chat and Twitch chat in one feed — unified 7TV, BTTV and FFZ emotes, live AI chat summaries, tap-to-translate, and a cleaner Kick player. Free.",
   "browser_specific_settings": {
     "gecko": {
@@ -37,7 +37,6 @@
     "https://cdn.betterttv.net/*",
     "https://api.frankerfacez.com/*",
     "https://cdn.frankerfacez.com/*",
-    "https://*.frankerfacez.com/*",
     "https://generativelanguage.googleapis.com/*",
     "https://api.mymemory.translated.net/*"
   ],

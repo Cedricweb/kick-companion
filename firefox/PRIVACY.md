@@ -1,11 +1,13 @@
 # Privacy Policy — Kick Companion
 
-Last updated: 8 December 2026
+Last updated: 9 December 2026
 
 Kick Companion is a browser extension that improves watching streams on
 kick.com. It has no account, no developer server, no analytics, no tracking
 and no ads. This policy explains what data the extension handles and where
 it goes.
+
+Kick Companion is not affiliated with, endorsed by, or sponsored by Kick or Twitch.
 
 ## Data stored on your device only
 
@@ -18,13 +20,30 @@ below).
 ## Data sent elsewhere — only when you use those features
 
 **Chat summary (AI).** If you turn on the chat summary and enter your own
-Google Gemini API key, the visible chat messages from the last 5 minutes
+Google Gemini API key, the visible chat messages from the last 2 minutes
 (up to 250 messages) are sent to Google's Gemini API
-(`generativelanguage.googleapis.com`) so it can write a 2–3 sentence summary
-of the mood and topics. Without a key, the summary is written locally on
+(`generativelanguage.googleapis.com`) so it can write a 4–5 sentence summary
+of the mood and topics. The model is the one you pick in settings: Fast is
+`gemini-3.5-flash-lite` (the default) and Smart is `gemini-3.8-flash`. The
+chat text sent to Gemini is processed by Google under Google's API terms.
+Without a key, the summary is written locally on
 your device and nothing is sent anywhere. Your API key is stored only in
 your browser profile and is never included in exported settings or in
 diagnostic reports.
+
+**Your Kick account.** To show your own Kick name for @mention highlights,
+the extension reads your signed-in Kick account (`GET /api/v1/user` on
+kick.com) using the Kick login you already have in your browser. To show
+the channel you are watching, it also reads that channel's public info
+(`GET /api/v2/channels/<channel>` on kick.com), such as whether it is live,
+its title and its category. Both requests go to kick.com only, use your
+existing Kick login, and send nothing to the developer.
+
+**Diagnostics report.** The in-extension diagnostics panel can show a report
+(chat and connection counts, latency, emote counts and a settings summary)
+with a Copy button. That report is only made when you open the panel and ask
+for it — it is never sent anywhere automatically — and your Gemini key, if
+set, is shown in it only as "(set, hidden)", never in full.
 
 **Translation.** If you tap a message to translate it, that message's text
 is sent to MyMemory (`api.mymemory.translated.net`), a free translation

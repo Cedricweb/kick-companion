@@ -56,7 +56,8 @@ const KVX_DEFAULTS = {
   },
   summary: {
     enabled: false,
-    geminiKey: ''
+    geminiKey: '',
+    model: 'fast' // (1.2.0) Fast = gemini-3.5-flash-lite (default); Smart = gemini-3.8-flash
   },
   translate: {
     enabled: true,
