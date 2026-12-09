@@ -89,21 +89,20 @@ and neither does Safari on iPhone.
 
 ## Reporting a bug
 
-Found something broken? Here's how to report it so it can actually be
-fixed:
-Open Kick and go to the channel where it happened.
-In the combined chat feed, click the ⓘ button in the status line
-   under the feed. That opens the diagnostics panel.
-Click Copy in the panel. This copies a report about what's working
-   and what isn't — nothing is sent anywhere automatically, you choose
-   what to paste.
-Open a new issue,
-   paste the report, and add a sentence about what you were doing when
-   it happened (for example: "scrolled up in xqc's chat and the feed
-   went blank").
-The report includes your browser version, the channel, and which parts of
-the extension are working. Your Gemini API key is never included — it
-only ever shows as "(set, hidden)".
+Found something broken? A diagnostics report is the fastest way to get
+it fixed:
+
+1. **Go to the channel** where it happened.
+2. **Click the ⓘ button** in the status line under the combined chat feed.
+3. **Click Copy** in the diagnostics panel.
+4. **Open a [new issue](https://github.com/Cedricweb/kick-companion/issues/new)**,
+   paste the report, and add one sentence about what you were doing —
+   for example: "scrolled up in xqc's chat and the feed went blank".
+
+Nothing is sent automatically — you choose what to paste. The report
+includes your browser version, the channel, and which parts of the
+extension are working. Your Gemini API key is never included; it only
+ever shows as "(set, hidden)".
 
 ## Screenshots
 
