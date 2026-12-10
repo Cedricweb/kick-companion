@@ -51,6 +51,9 @@
   details.lists summary { cursor: pointer; font-weight: 600; color: var(--green); }
   #status { color: var(--green); font-weight: 600; min-height: 20px; display: block; margin: 8px 0; }
   #logView { max-height: 320px; overflow: auto; white-space: pre-wrap; font-size: 12px; background: var(--card2); border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
+  .import-preview { border: 1px solid var(--line); border-radius: 8px; padding: 4px 12px 12px; margin: 8px 0; background: var(--card2); }
+  .import-preview ul { margin: 4px 0; padding-left: 20px; }
+  .import-preview h3 { margin: 10px 0 4px; }
   .note { color: var(--mut); font-size: 13px; }
   .quick-intro { color: var(--mut); font-size: 13px; margin: 4px 0 6px; }
 </style>
@@ -123,7 +126,11 @@
   </div>
   <div class="setting" data-search="twitch event rows subs gifted raids bits moderation timeout ban slow sub-only">
     <label class="check"><input type="checkbox" data-key="chat.twitchEvents"> Twitch event rows</label>
-    <p class="hint">One-line rows for subs, raids, timeouts and bans. Click a row for details.</p>
+    <p class="hint">One-line rows for subs and raids. Click a row for details. Timeouts, bans and deletes live in the moderation log instead.</p>
+  </div>
+  <div class="setting" data-search="moderation log deleted timeout ban removed feed">
+    <label class="check"><input type="checkbox" data-key="chat.moderationLog"> Moderation log</label>
+    <p class="hint">Deletes, timeouts and bans leave the feed and are listed in the moderation log (⚖ button in the feed, or Moderation log in the K panel). Off restores the old behaviour.</p>
   </div>
   <div class="setting" data-search="colour colorblind color-blind safe twitch names contrast underline">
     <label class="check"><input type="checkbox" data-key="chat.twitchColorblind"> Colour-blind-safe Twitch rows</label>
@@ -152,9 +159,9 @@
   </div>
 
   <h3>Deleted messages</h3>
-  <div class="setting" data-search="deleted messages show original text removed">
-    <label class="check"><input type="checkbox" data-key="deletedMessages.enabled"> Show the original text of deleted messages</label>
-    <p class="hint">Shows the original text next to Kick's "Deleted by …" label.</p>
+  <div class="setting" data-search="deleted messages show original text removed moderation log">
+    <label class="check"><input type="checkbox" data-key="deletedMessages.enabled"> Log deleted messages in the moderation log</label>
+    <p class="hint">The original text is shown in the moderation log. The filters below choose what gets logged.</p>
   </div>
   <div class="setting" data-search="deleted ai automated moderation removed">
     <label class="check"><input type="checkbox" data-key="deletedMessages.showAI"> …when removed by AI / automated moderation</label>
@@ -179,7 +186,7 @@
       <p class="hint">One per line. Example: [class*="banner"]. Right-click an element on Kick and choose Inspect to find its selector.</p>
     </div>
   </details>
-  <button class="section-reset" type="button" data-reset-keys="chat.compact,chat.fontScale,chat.combinedTwitchChat,chat.twitchEvents,chat.twitchColorblind,combo.enabled,chat.collapseRepeats,chat.userLog,ui.showButton,ui.showStats,ui.hotkeys,deletedMessages.enabled,deletedMessages.showAI,deletedMessages.showModerators,deletedMessages.showUnknown,clutter.hideRecommended,clutter.customSelectors">Reset this section</button>
+  <button class="section-reset" type="button" data-reset-keys="chat.compact,chat.fontScale,chat.combinedTwitchChat,chat.twitchEvents,chat.twitchColorblind,chat.moderationLog,combo.enabled,chat.collapseRepeats,chat.userLog,ui.showButton,ui.showStats,ui.hotkeys,deletedMessages.enabled,deletedMessages.showAI,deletedMessages.showModerators,deletedMessages.showUnknown,clutter.hideRecommended,clutter.customSelectors">Reset this section</button>
 </section>
 
 <!-- ================= AI features ================= -->
@@ -349,6 +356,17 @@
     <button id="import" class="btn" type="button">Import settings</button>
     <button id="reset" class="btn" type="button">Reset to defaults</button>
   </p>
+  <div id="importPreview" class="import-preview" hidden>
+    <h3>Import preview</h3>
+    <p id="importMeta"></p>
+    <ul id="importChanges"></ul>
+    <p id="importNotes" class="note"></p>
+    <p>
+      <button id="importApply" class="btn primary" type="button">Apply import</button>
+      <button id="importCancel" class="btn" type="button">Cancel</button>
+    </p>
+  </div>
+  <p><button id="importUndo" class="btn" type="button" hidden>Undo import</button></p>
   <input type="file" id="file" accept="application/json" hidden>
 </section>
 

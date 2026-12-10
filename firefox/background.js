@@ -543,8 +543,9 @@ async function startMerged(tabId, slug, twitchName) {
     const target = m.params[1] || '';
     const dur = Number(m.tags['ban-duration']);
     if (!target) { sendTwitchEvent({ kind: 'mod', mod: 'clear', text: 'Twitch chat was cleared', time: twitchSentTs(m) }); return; }
-    if (Number.isFinite(dur) && dur > 0) sendTwitchEvent({ kind: 'mod', mod: 'timeout', user: target, duration: dur, text: target + ' was timed out for ' + dur + 's', time: twitchSentTs(m) });
-    else sendTwitchEvent({ kind: 'mod', mod: 'ban', user: target, text: target + ' was banned', time: twitchSentTs(m) });
+    const reason = m.tags['ban-reason'] || ''; // (1.2.3) shown in the moderation modal when Twitch sends one
+    if (Number.isFinite(dur) && dur > 0) sendTwitchEvent({ kind: 'mod', mod: 'timeout', user: target, duration: dur, reason, text: target + ' was timed out for ' + dur + 's', time: twitchSentTs(m) });
+    else sendTwitchEvent({ kind: 'mod', mod: 'ban', user: target, reason, text: target + ' was banned', time: twitchSentTs(m) });
   }
   function handleClearMsg(m) {
     const login = m.tags.login || '';

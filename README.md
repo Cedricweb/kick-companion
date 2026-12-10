@@ -38,8 +38,14 @@ It does not currently run on Edge, Opera or Brave.
 - **Built for fast chat.** The feed is made to keep working when chat is
   really fast — if something goes wrong, it recovers on its own instead
   of going blank.
-- **First-time chatter highlights** on Twitch, plus moderation and event
-  rows for timeouts, bans, deletions, subs, gifts and raids.
+- **Moderation log.** Timeouts, bans and deleted messages now live in
+  their own log — tap the ⚖ button in the feed — instead of cluttering
+  the chat, so the feed stays clean chat only. Each entry shows the
+  deleted message with its emotes, timeouts show the user's recent
+  messages for context, and you can search by username or filter by
+  deletes, timeouts and bans. On by default — turn it off in Settings.
+- **First-time chatter highlights** on Twitch, plus event rows for subs,
+  gifts and raids.
 - **Emote combos.** When 10 people send the same emote in 2 seconds, a combo
   badge pops up — and when it ends, the result stays in the feed as one row.
 - **Repeated messages fold into one row.** When lots of people paste the
@@ -49,6 +55,9 @@ It does not currently run on Edge, Opera or Brave.
   font scaling.
 - **Built-in diagnostics** (the ⓘ button in the feed), so you can see
   exactly what's working and what isn't.
+- **Safer backups.** Exports are stamped with the version and date, old
+  backups still import, you see a preview before applying, and you can
+  undo an import. Your Gemini key is never in a backup.
 
 ## Setup
 

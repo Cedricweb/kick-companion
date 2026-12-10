@@ -282,6 +282,7 @@
 @keyframes kvx-combo-conf { 0% { opacity: 1; transform: translate(0, 0) rotate(0) scale(1); } 100% { opacity: 0; transform: translate(var(--dx), calc(var(--dy) + 26px)) rotate(var(--rot)) scale(.5); } }
 @media (prefers-reduced-motion: reduce) {
   .kvx-combo-in, .kvx-combo-mile, .kvx-combo-ring, .kvx-combo-burst, .kvx-combo-emote img, .kvx-combo-x.kvx-combo-pop, .kvx-combo-big .kvx-combo-burst, .kvx-combo-big .kvx-combo-burst::after { animation: none !important; }
+  #kvx-feed .kvx-feed-status .kvx-fs-mod-btn.kvx-mod-pulse { animation: none !important; }
   .kvx-combo-burst, .kvx-combo-spark, .kvx-combo-conf { display: none !important; }
   .kvx-combo-emote, .kvx-combo-emote img, .kvx-combo-x { transition: none; }
   .kvx-combo-out, .kvx-combo-gone { animation: kvx-combo-fade .3s forwards !important; }
@@ -294,7 +295,39 @@
 #kvx-feed .kvx-feed-status.kvx-fs-slim:hover { opacity: 1; }
 #kvx-feed .kvx-feed-status .kvx-fs-edit-btn { background: transparent; color: inherit; padding: 0 4px; margin-left: auto; }
 #kvx-feed .kvx-feed-status .kvx-fs-diag-btn { background: transparent; color: inherit; padding: 0 4px; }
+#kvx-feed .kvx-feed-status .kvx-fs-mod-btn { background: transparent; color: inherit; padding: 0 4px; }
+#kvx-feed .kvx-feed-status .kvx-fs-mod-btn.kvx-mod-pulse { color: #53fc18; animation: kvx-mod-pulse 1.2s ease-out 2; }
+@keyframes kvx-mod-pulse { 0% { text-shadow: 0 0 0 rgba(83, 252, 24, 0); } 30% { text-shadow: 0 0 10px rgba(83, 252, 24, .95); } 100% { text-shadow: 0 0 0 rgba(83, 252, 24, 0); } }
 #kvx-feed .kvx-feed-status.kvx-fs-slim .kvx-fs-edit-btn { margin-left: 0; }
+#kvx-feed .kvx-feed-status.kvx-fs-slim .kvx-fs-mod-btn { margin-left: auto; }
+/* (1.2.3) Moderation modal: same sticky dark panel as diagnostics, Kick-green
+   accents like the K settings panel. Entries are newest first. */
+#kvx-feed .kvx-feed-mod { position: sticky; top: 24px; z-index: 2; max-height: 55%; overflow-y: auto; padding: 6px 10px 8px; font: 11px/1.45 system-ui, sans-serif; background: rgba(9, 10, 12, .97); color: #d4d4d8; border-bottom: 1px solid rgba(83, 252, 24, .35); text-align: left; }
+#kvx-feed .kvx-mod-head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; font-weight: 600; color: #fff; }
+#kvx-feed .kvx-mod-head button { font: inherit; color: #111; background: #53fc18; border: 0; border-radius: 4px; padding: 1px 8px; cursor: pointer; font-weight: 600; }
+#kvx-feed .kvx-mod-head button.kvx-mod-close { margin-left: auto; background: transparent; color: #adadb8; font-weight: 400; }
+#kvx-feed .kvx-mod-count { color: #53fc18; font-weight: 400; }
+#kvx-feed .kvx-mod-filter { display: flex; gap: 4px; margin: 2px 0 4px; }
+#kvx-feed .kvx-mod-filter button { font: inherit; font-size: 10px; color: #adadb8; background: transparent; border: 1px solid rgba(255, 255, 255, .18); border-radius: 10px; padding: 1px 8px; cursor: pointer; }
+#kvx-feed .kvx-mod-filter button.kvx-mod-f-on { color: #111; background: #53fc18; border-color: #53fc18; font-weight: 600; }
+#kvx-feed .kvx-mod-empty { color: #adadb8; padding: 6px 0; }
+#kvx-feed .kvx-mod-entry { padding: 3px 0; border-top: 1px solid rgba(255, 255, 255, .06); }
+#kvx-feed .kvx-mod-row { display: flex; align-items: baseline; gap: 6px; }
+#kvx-feed .kvx-mod-user { font-weight: 700; color: #fff; overflow-wrap: anywhere; }
+#kvx-feed .kvx-mod-act { color: #d4d4d8; }
+#kvx-feed .kvx-mod-time { margin-left: auto; flex: 0 0 auto; color: #adadb8; font-size: 10px; white-space: nowrap; }
+#kvx-feed .kvx-mod-reason { color: #fbbf24; padding-left: 22px; overflow-wrap: anywhere; }
+#kvx-feed .kvx-mod-text { color: #9c9c9d; font-style: italic; padding-left: 22px; overflow-wrap: anywhere; }
+#kvx-feed .kvx-mod-text img, #kvx-feed .kvx-mod-ctx-item img { max-height: 2em; width: auto; vertical-align: middle; } /* (1.2.3) emote images in the modal: capped like the feed's 2em Twitch emotes, so a large native Kick emote cannot blow up a log row */
+#kvx-feed .kvx-mod-searchrow { display: flex; gap: 4px; margin: 2px 0 4px; }
+#kvx-feed .kvx-mod-search { flex: 1; min-width: 0; font: inherit; font-size: 11px; color: #efeff1; background: rgba(255, 255, 255, .06); border: 1px solid rgba(255, 255, 255, .18); border-radius: 4px; padding: 2px 6px; outline: none; }
+#kvx-feed .kvx-mod-search:focus { border-color: #53fc18; }
+#kvx-feed .kvx-mod-search::placeholder { color: #71717a; }
+#kvx-feed .kvx-mod-search-clear { font: inherit; color: #adadb8; background: transparent; border: 0; border-radius: 4px; padding: 1px 6px; cursor: pointer; }
+#kvx-feed .kvx-mod-context { padding-left: 22px; margin-top: 2px; }
+#kvx-feed .kvx-mod-ctx-label { color: #71717a; font-size: 10px; }
+#kvx-feed .kvx-mod-ctx-item { color: #9c9c9d; font-style: italic; overflow-wrap: anywhere; }
+#kvx-feed .kvx-mod-ctx-gap { color: #71717a; font-style: normal; font-size: 10px; white-space: nowrap; }
 #kvx-feed .kvx-feed-status.kvx-fs-slim .kvx-fs-diag-btn { margin-left: auto; }
 /* (1.12.25) In-feed diagnostics panel: rows of label/value, sticky under the status line so it stays put while the feed scrolls. */
 #kvx-feed .kvx-feed-diag { position: sticky; top: 24px; z-index: 2; max-height: 55%; overflow-y: auto; padding: 6px 10px 8px; font: 11px/1.45 system-ui, sans-serif; background: rgba(24, 24, 27, .97); color: #d4d4d8; border-bottom: 1px solid rgba(255, 255, 255, .12); text-align: left; }

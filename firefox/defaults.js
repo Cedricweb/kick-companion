@@ -31,7 +31,8 @@ const KVX_DEFAULTS = {
     twitchChannels: [],
     twitchEvents: true,
     twitchColorblind: false,
-    collapseRepeats: true // (1.2.1) collapse identical messages (5+ in 10s) into one row with a count
+    collapseRepeats: true, // (1.2.1) collapse identical messages (5+ in 10s) into one row with a count
+    moderationLog: true // (1.2.3) deletes/timeouts/bans leave the feed and are logged in the moderation modal
   },
   combo: {
     enabled: true

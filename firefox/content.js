@@ -626,7 +626,14 @@
       if (stale) stale.removeAttribute('data-kvx-orig');
       if (fresh && !user && text.length < 300 && MOD_EVENT_RE.test(text)) systemModNotice(el, text);
     }
-    rowMem.set(el, { idx: idxNum, fp, user, text: deleted ? origText : text, links: deleted ? origLinks : links, deleted });
+    // (1.2.3) remember whether this row is a moderation announcement, so
+    // mirrorKick can keep it out of the feed (it lives in the modal instead).
+    let modNotice = '';
+    if (!deleted && !user && text.length < 300 && MOD_EVENT_RE.test(text)) {
+      const info = parseModNotice(text);
+      if (info.action === 'timeout' || info.action === 'ban' || info.action === 'delete') modNotice = info.action;
+    }
+    rowMem.set(el, { idx: idxNum, fp, user, text: deleted ? origText : text, links: deleted ? origLinks : links, deleted, modNotice });
 
     if (complete && !deleted) {
       seenUsers.add(lowUser);
@@ -949,10 +956,11 @@
       ['highlights.sound', 'Sound on mentions and keywords']
     ]],
     ['Chat tools', [
-      ['deletedMessages.enabled', 'Show deleted messages', 'Original text after the label'],
+      ['deletedMessages.enabled', 'Log deleted messages', 'In the moderation log, with the original text'],
+      ['chat.moderationLog', 'Moderation log', 'Deletes, timeouts and bans move out of the feed into their own log'],
       ['chat.userLog', 'User history', 'Alt+click a message'],
       ['chat.combinedTwitchChat', 'Combined Twitch chat', 'Merge matching Twitch messages into Kick’s chat feed; read-only and off by default'],
-      ['chat.twitchEvents', 'Twitch event rows', 'Subs, gifts, raids and moderation in the combined feed'],
+      ['chat.twitchEvents', 'Twitch event rows', 'Subs, gifts and raids in the combined feed (moderation has its own log)'],
       ['chat.twitchColorblind', 'Colour-blind-safe Twitch names', 'High-contrast name palette and underlined names on Twitch rows'],
       ['combo.enabled', 'Emote combo', 'Combined chat: combo badge when 10 people send the same emote in 2 seconds'],
       ['chat.collapseRepeats', 'Collapse repeated messages', 'Same message 5+ times in 10s shows once with a count'],
@@ -1687,6 +1695,7 @@
           </div>
           <div class="pane" data-pane="tools" hidden>
             <button class="sm wide" id="search">Search chat <span>this session</span></button>
+            <button class="sm wide" id="modlog">Moderation log <span>this session</span></button>
             <button class="sm wide" id="export">Save chat log <span>.txt</span></button>
             <button class="sm wide" id="capture">Run self-check + capture <span>for the report</span></button>
             <div class="grp" style="margin-top:14px">Add a note to the log</div>
@@ -1733,6 +1742,11 @@
     };
     root.getElementById('mclear').addEventListener('click', clearMentions);
     root.getElementById('search').addEventListener('click', () => { setOpen(false); openSearch(); });
+    root.getElementById('modlog').addEventListener('click', () => { // (1.2.3) open the moderation log from the K panel
+      setOpen(false);
+      if (!feedEl || !modLogOn()) { toast(modLogOn() ? 'Turn on Combined Twitch chat to open the moderation log' : 'Moderation log is off — turn it on in Settings'); return; }
+      toggleModLog(true);
+    });
     root.getElementById('export').addEventListener('click', exportChat);
     ui.setOpen = setOpen;
     fab.addEventListener('click', () => setOpen(!ui.open));
@@ -1894,17 +1908,31 @@
       const r = el.getBoundingClientRect();
       return r.width > 0 && r.height > 0;
     };
+    // (1.2.3) The slot's "parent" is the nav row holding the slot. Once
+    // placeUI has wrapped the anchor, the anchor's parentElement is our
+    // kvxWrap wrapper — returning it as the parent would make placeUI's
+    // already-placed check (wrap.parentNode === slot.parent) compare the
+    // nav row against the wrapper, which can never pass, so every 1s tick
+    // fell through to the re-wrap path and re-moved the host — and removing
+    // the host (which holds the open K panel in its shadow DOM) resets the
+    // panel's scroll to the top. Unwrap one level so the parent is the row.
+    const slotFor = (el) => {
+      if (!el || !el.parentElement) return null;
+      let parent = el.parentElement;
+      if (parent.dataset && parent.dataset.kvxWrap && parent.parentElement) parent = parent.parentElement;
+      return { parent, anchor: el };
+    };
     const navs = Array.from(document.querySelectorAll('nav')).filter(shown);
     for (const nav of navs) {
       // querySelectorAll returns document order, so the last candidate is
       // whichever of 7TV / chest comes later in the nav row.
       const cands = Array.from(nav.querySelectorAll('[class*="seventv-kick-settings-module"], button[aria-label="Claim your reward"]')).filter(shown);
       const last = cands[cands.length - 1];
-      if (last && last.parentElement) return { parent: last.parentElement, anchor: last };
+      if (last) { const s = slotFor(last); if (s) return s; }
     }
     for (const nav of navs) {
       const link = Array.from(nav.querySelectorAll('a[href="/following"]')).find(shown);
-      if (link && link.parentElement) return { parent: link.parentElement, anchor: link };
+      if (link) { const s = slotFor(link); if (s) return s; }
     }
     // Last resort: sit next to a real nav button, never as the first child of
     // the wide row itself — that put the button at the far left of the row
@@ -1913,7 +1941,7 @@
       const row = Array.from(nav.children).reverse().find((c) => c.tagName === 'DIV' && shown(c) && c.querySelector('button,a'));
       if (!row) continue;
       const btn = Array.from(row.querySelectorAll('button,a')).find(shown);
-      if (btn && btn.parentElement) return { parent: btn.parentElement, anchor: btn };
+      if (btn) { const s = slotFor(btn); if (s) return s; }
     }
     return null;
   }
@@ -2004,9 +2032,14 @@
       wrap.appendChild(anchor);
     }
     // The host goes immediately AFTER the anchor inside the wrapper,
-    // so the nav order is [anchor] [K] [next nav item].
-    if (anchor.nextSibling) wrap.insertBefore(ui.host, anchor.nextSibling);
-    else wrap.appendChild(ui.host);
+    // so the nav order is [anchor] [K] [next nav item]. Only move it when
+    // it is not already there: moving it every tick removes the host from
+    // the document and puts it back, which resets the open panel's scroll
+    // to the top in a real browser (see navSlot's slotFor note).
+    if (ui.host.parentNode !== wrap || ui.host.previousSibling !== anchor) {
+      if (anchor.nextSibling) wrap.insertBefore(ui.host, anchor.nextSibling);
+      else wrap.appendChild(ui.host);
+    }
     ui.wrap = wrap;
     hideAdjacentDividers();
     if (!ui.inNav) setUIMode(true);
@@ -2975,6 +3008,35 @@
       hasDeletedMessage: !!ev.deletedText, hadLinks: (ev.links || []).length, noticeShape: noticeShape(ev) || '-'
     }, false);
     if (ev.el) log('info', 'Moderation notice structure (' + ev.how + ')', { skeleton: skel(ev.el, 0, { maxDepth: 6, maxClasses: 8, budget: { n: 30 } }) });
+    // (1.2.3) the same event goes into the moderation modal (one combined
+    // log). Deletes/timeouts/bans only — mode changes, whole-chat clears and
+    // un-timeouts/unbans stay out of the modal. The modal is filtered by the
+    // deletedMessages settings, and it never invents a reason (Kick notices
+    // and single-message deletes carry none).
+    if (ev.action === 'delete' || ev.action === 'timeout' || ev.action === 'ban') {
+      // (1.2.3) a deleted Kick message keeps its rendered body (emotes as
+      // images) in the modal: capture it from the feed row before it
+      // leaves. A message folded into a repeat group has no own row any
+      // more — the group row shows the same text, so fall back to that.
+      let html = '';
+      if (ev.action === 'delete') {
+        const who = String(ev.target || ev.deletedUser || '').toLowerCase();
+        const txt = ev.deletedText || '';
+        const hit = feedEntries.find((e) => e.kind === 'kick' && !e.group && String(e.user).toLowerCase() === who && e.text === txt) ||
+          feedEntries.find((e) => e.kind === 'kick' && e.group && e.text === txt && e.group.users && Array.from(e.group.users).some((u) => String(u).toLowerCase() === who));
+        if (hit) html = modLogBodyHtml(hit);
+      }
+      modLogAdd({ platform: 'kick', action: ev.action, user: ev.target || ev.deletedUser || '', duration: ev.duration || '', reason: '', text: ev.action === 'delete' ? (ev.deletedText || '') : '', html, source: ev.source || 'unknown' });
+    }
+    if (ev.action === 'delete' && ev.how === 'removed') {
+      // A row that vanished from Kick's native list has no live row left
+      // for mirrorKick to drop, so remove its feed entry here. Grouped
+      // messages are left alone: their group shrinks only through the
+      // live-row path, which a vanished row never takes.
+      const who = ev.target || ev.deletedUser || '';
+      const hit = feedEntries.find((e) => e.kind === 'kick' && !e.group && e.user === who && e.text === (ev.deletedText || ''));
+      if (hit && !hit.dead) feedDropMod(hit);
+    }
   }
 
   function systemModNotice(el, text) {
@@ -3180,6 +3242,13 @@
   let repeatByMsgId = new Map(); // Twitch message id -> grouped member entry (so a delete can decrement its group)
   let feedEl = null, feedList = null, feedStatusEl = null, feedPill = null, feedRoot = null, feedParent = null, feedResize = null;
   let feedDiagEl = null, feedDiagBtn = null, feedRetryBtn = null, feedDiagOpen = false; // (1.12.25) in-feed diagnostics panel
+  let modLogEl = null, feedModBtn = null, modLogOpen = false; // (1.2.3) moderation modal: one combined log for Twitch + Kick deletes/timeouts/bans
+  let modLog = []; // (1.2.3) newest last in the array; rendered newest first; capped at MOD_LOG_MAX
+  const MOD_LOG_MAX = 150; // (1.2.3) user decision: 150 entries, oldest drops off; session only, never written to storage
+  let modFilter = 'all'; // (1.2.3) user decision: filter the modal by action type — 'all' | 'delete' | 'timeout' | 'ban' (no platform filter)
+  let modSearch = ''; // (1.2.3) username lookup: lowercase substring, filters as you type; combines with the action-type filter
+  let modSearchEl = null; // (1.2.3) the search input is one persistent node, re-appended on each render, so typing never loses focus or the caret
+  const modLoggedIds = new Set(); // (1.2.3) dedupe for Twitch moderation events, by their event id
   let sumEl = null, sumTextEl = null, sumMetaEl = null, sumDetailEl = null, sumHidden = false, sumDetailOpen = false; // (1.12.29) pinned chat summary bar; sumHidden was dropped by the 1.12.37 edit and broke every feed mount in Firefox strict mode (fixed 1.12.38)
   let sumLastAt = 0, sumBusy = false, sumLastLines = []; // last summary time; a summary is already being written
   let sumPrevExtract = null; // (1.2.2) the previous window's extraction, in memory only: the AI is told how the mood changed since the last summary. Never stored — the saved-summary rule (last summary per channel only) stands.
@@ -3197,7 +3266,7 @@
   // panel stops); "last ago" times tell idle chat apart from a stuck feed.
   let feedDiag = null;
   function diagReset() {
-    feedDiag = { startedAt: Date.now(), kickLive: 0, kickLastAt: 0, twitchLive: 0, twitchLastAt: 0, twitchHidden: {}, twitchFirst1: 0, twitchFirst0: 0, twitchFirstMissing: 0, twitchFirstHl: 0, twitchSys: {}, twitchEvents: {}, twitchDeletedMarked: 0, lateInserts: 0, futureClamped: 0, uniKickInTwitch: 0, uniTwitchInKick: 0, uniEmoteFallback: 0, feedDropped: 0, feedTrimmed: 0, comboRows: 0, blankRecovered: 0, blankLastAt: 0, blankKind: '', blankMaxH: 0, blankPinned: false, blankCollapsedCount: 0, blankLastCollapsedAt: 0, blankLastEscalationAt: 0, blankClampCount: 0, blankRealRecovered: 0, blankRealKind: '', blankRealLastAt: 0, blankRealMaxH: 0, blankRealPinned: false, blankFontRejected: 0, blankFontLastBad: '', blankFontReset: 0, repeatGroupsFormed: 0, repeatCollapsed: 0 };
+    feedDiag = { startedAt: Date.now(), kickLive: 0, kickLastAt: 0, twitchLive: 0, twitchLastAt: 0, twitchHidden: {}, twitchFirst1: 0, twitchFirst0: 0, twitchFirstMissing: 0, twitchFirstHl: 0, twitchSys: {}, twitchEvents: {}, twitchDeletedMarked: 0, lateInserts: 0, futureClamped: 0, uniKickInTwitch: 0, uniTwitchInKick: 0, uniEmoteFallback: 0, feedDropped: 0, feedTrimmed: 0, comboRows: 0, blankRecovered: 0, blankLastAt: 0, blankKind: '', blankMaxH: 0, blankPinned: false, blankCollapsedCount: 0, blankLastCollapsedAt: 0, blankLastEscalationAt: 0, blankClampCount: 0, blankRealRecovered: 0, blankRealKind: '', blankRealLastAt: 0, blankRealMaxH: 0, blankRealPinned: false, blankFontRejected: 0, blankFontLastBad: '', blankFontReset: 0, repeatGroupsFormed: 0, repeatCollapsed: 0, modRemoved: 0 };
   }
   diagReset();
   // (1.12.24) Twitch first-time fallback: users seen on Twitch this session,
@@ -3248,7 +3317,10 @@
     } else {
       list.forEach((e) => {
         let ref = null;
-        for (let i = feedEntries.indexOf(e) + 1; i < feedEntries.length; i++) if (feedEntries[i].attached) { ref = feedEntries[i].node; break; }
+        // (1.2.3) the reference must really be in the list: a stale
+        // attached flag on a dropped entry used to hand insertBefore a
+        // detached node, which throws and loses the whole batch.
+        for (let i = feedEntries.indexOf(e) + 1; i < feedEntries.length; i++) if (feedEntries[i].attached && feedEntries[i].node && feedEntries[i].node.parentNode === feedList) { ref = feedEntries[i].node; break; }
         feedList.insertBefore(e.node, ref); e.attached = true;
       });
     }
@@ -3482,6 +3554,10 @@
 
   function setFeedStatus() {
     if (!feedStatusEl) return;
+    // (1.2.3) the moderation button only shows while the feature is on; if
+    // the toggle is turned off while the modal is open, close it.
+    if (feedModBtn) feedModBtn.style.display = modLogOn() ? '' : 'none';
+    if (!modLogOn() && modLogOpen) toggleModLog(false);
     const s = mergedConn.state, d = mergedDiagnostics || {};
     let text = '', cls = 'kvx-fs-info';
     if (s === 'connected') {
@@ -3534,7 +3610,7 @@
     const errs = [...(d.badgeErrors || []), ...(d.extraErrors || []), ...(d.sevenTvErrors || [])];
     if (errs.length) w.push({ level: 'warn', text: 'Emote/badge load error: ' + errs[0] });
     if (d.initError) w.push({ level: 'warn', text: 'Setup problem: ' + d.initError });
-    if (!S.chat.twitchEvents) w.push({ level: 'info', text: 'Twitch event rows are off — subs, raids and moderation rows will not appear.' });
+    if (!S.chat.twitchEvents) w.push({ level: 'info', text: 'Twitch event rows are off — subs, raids and room-state rows will not appear.' + (modLogOn() ? ' Moderation (deletes, timeouts, bans) is in the moderation log.' : ' Moderation rows will not appear either.') });
     if (s === 'connected' && !twitchEmoteMap.size) w.push({ level: 'warn', text: 'No Twitch emote map received yet — unified emotes in Kick rows cannot render.' });
     if ((dg.blankRealRecovered || 0)) w.push({ level: 'warn', text: 'Blank chat guard recovered ' + dg.blankRealRecovered + ' time(s) — last ' + diagAgo(dg.blankRealLastAt) + ' (' + (dg.blankRealKind || '?') + (dg.blankRealPinned ? ', pinned' : ', scrolled up') + ', tallest row in view ' + (dg.blankRealMaxH || 0) + 'px). If this keeps growing, the feed layout is collapsing repeatedly.' });
     return w;
@@ -3590,7 +3666,8 @@
       { sec: 'Events & moderation', rows: [
         ['Moderation rows', diagBreakdown(dg.twitchSys)],
         ['Event rows', diagBreakdown(dg.twitchEvents)],
-        ['Deleted rows marked', String(dg.twitchDeletedMarked)],
+        ['Deleted rows removed', String(dg.twitchDeletedMarked)], // (1.2.3) renamed: deletes leave the feed now, they are not marked in place any more
+        ['Moderation log', modLog.length + ' entries (newest first) · ' + (dg.modRemoved || 0) + ' rows removed from the feed'],
         ['Combo rows', String(dg.comboRows || 0)],
         ['Room state', d.roomState ? Object.entries(d.roomState).filter(([, v]) => v).map(([k, v]) => k + '=' + v).join(', ') || 'all modes off' : '—'],
       ] },
@@ -3649,11 +3726,256 @@
     feedDiagOpen = !feedDiagOpen;
     feedDiagEl.style.display = feedDiagOpen ? 'block' : 'none';
     if (feedDiagOpen) {
+      if (modLogOpen) { modLogOpen = false; if (modLogEl) modLogEl.style.display = 'none'; } // (1.2.3) one sticky panel at a time
       feedUserUp(); // opening diagnostics unpins the feed (like scrolling up) so live rows stop pulling it back to the bottom
       if (feedEl) feedEl.scrollTop = 0;
       renderFeedDiag();
     }
-    if (sumEl) sumEl.style.display = (feedDiagOpen || sumHidden || !S.summary || !S.summary.enabled) ? 'none' : ''; // (1.12.29) the summary bar hides while diagnostics is open, so the two sticky bars never overlap
+    if (sumEl) sumEl.style.display = (feedDiagOpen || modLogOpen || sumHidden || !S.summary || !S.summary.enabled) ? 'none' : ''; // (1.12.29) the summary bar hides while diagnostics is open, so the two sticky bars never overlap
+  }
+
+  /* ----- Moderation modal (1.2.3) -----
+     One combined log for Twitch + Kick moderation (deletes, timeouts, bans),
+     like the combined chat feed. The feed stays clean chat only: a deleted
+     row is removed entirely (no "Deleted by a moderator" placeholder) and
+     timeout/ban event rows never enter the feed. The modal opens only when
+     the user taps the ⚖ button in the feed status line, never on its own.
+     When chat.moderationLog is off, everything behaves as in 1.2.2. */
+  const modLogOn = () => !!(S.chat && S.chat.moderationLog !== false);
+  function modLogAllowed(source) {
+    // (1.2.3) the deletedMessages settings keep working as filters for what
+    // gets logged, so no setting becomes dead. Twitch CLEARMSG deletes have
+    // no source signal -> 'unknown'; CLEARCHAT timeouts/bans -> 'moderator'.
+    const d = S.deletedMessages || {};
+    if (!d.enabled) return false;
+    if (source === 'ai' && !d.showAI) return false;
+    if (source === 'moderator' && !d.showModerators) return false;
+    if (source === 'unknown' && !d.showUnknown) return false;
+    return true;
+  }
+  function modLogBodyHtml(entry) {
+    // (1.2.3) the message's rendered body, exactly as the feed row showed
+    // it — emotes as images, not text codes. The row's own built DOM is
+    // serialised: Twitch bodies are built from parts (text nodes + emote
+    // <img>), Kick clones are Kick's own DOM. Text inside was inserted as
+    // text nodes, so serialising escapes it; emote images are plain <img>
+    // from the provider CDNs, the same as the feed shows. A translated row
+    // keeps its original HTML, so the modal shows what was actually said.
+    // '' when there is no body — the caller falls back to the plain text.
+    if (!entry || !entry.node) return '';
+    if (entry.trOrigHtml != null) return entry.trOrigHtml;
+    const body = trBodyOf(entry);
+    return body ? body.innerHTML : '';
+  }
+  function modLogGapText(gapMs, action) {
+    // (1.2.3) how long before the timeout/ban the message was sent — real
+    // data, so a message 4s before the timeout reads very differently from
+    // one 8m before it. Never a claim about which message caused it.
+    const s = Math.max(0, Math.round(gapMs / 1000));
+    const word = action === 'ban' ? 'ban' : 'timeout';
+    if (s < 60) return s + 's before ' + word;
+    const m = Math.round(s / 60);
+    if (m < 60) return m + 'm before ' + word;
+    return Math.round(m / 60) + 'h before ' + word;
+  }
+  function modLogRecentContext(user, t) {
+    // (1.2.3) timeout/ban context: Twitch CLEARCHAT (and Kick timeout
+    // notices) carry no message, so look back in this tab's own feed and
+    // attach the user's last 3 messages before the event, newest first,
+    // with their time gaps. Labelled as recent messages, never as the
+    // offending one — the platform never says which message caused it.
+    // No messages in the feed -> no context at all, never invented.
+    const low = String(user || '').toLowerCase();
+    const out = [];
+    if (!low) return out;
+    for (let i = feedEntries.length - 1; i >= 0 && out.length < 3; i--) {
+      const e = feedEntries[i];
+      if (!e || e.dead || (e.kind !== 'kick' && e.kind !== 'twitch') || !e.t || e.t > t) continue;
+      const text = String(summaryEntryText(e) || '').replace(/\s+/g, ' ').trim();
+      if (!text) continue;
+      const eu = String(summaryEntryUser(e) || '').toLowerCase();
+      let mine = eu === low;
+      if (!mine && e.group && e.group.users) { // a folded repeat is still their message
+        for (const u of e.group.users) { if (String(u).toLowerCase() === low) { mine = true; break; } }
+      }
+      if (!mine) continue;
+      out.push({ text, gap: t - e.t, html: modLogBodyHtml(e) }); // (1.2.3) the context message renders its emotes too, exactly as the feed showed it
+    }
+    return out;
+  }
+  function modLogAdd(e) {
+    if (!e || !e.user || !modLogOn()) return;
+    if (!modLogAllowed(e.source || 'unknown')) return;
+    const t = e.t || Date.now();
+    const entry = { t, platform: e.platform || 'kick', action: e.action, user: e.user, duration: e.duration || '', reason: e.reason || '', text: e.text || '', html: e.html || '' }; // (1.2.3) html is the rendered body (emotes as images); '' falls back to the plain text
+    if (e.action === 'timeout' || e.action === 'ban') entry.context = modLogRecentContext(e.user, t); // single-message deletes already quote the deleted text
+    modLog.push(entry);
+    if (modLog.length > MOD_LOG_MAX) modLog.splice(0, modLog.length - MOD_LOG_MAX);
+    if (modLogOpen) renderModLog();
+    else if (feedModBtn) { // (1.2.3) the ⚖ button pulses on a new event so the user notices — the modal itself never opens on its own
+      feedModBtn.classList.remove('kvx-mod-pulse');
+      void feedModBtn.offsetWidth; // restart the animation for back-to-back events
+      feedModBtn.classList.add('kvx-mod-pulse');
+    }
+  }
+  function modLogTime(t) {
+    const d = new Date(t);
+    const p = (n) => String(n).padStart(2, '0');
+    return p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
+  }
+  function modLogDurText(e) {
+    if (e.action !== 'timeout' || !e.duration) return '';
+    if (typeof e.duration === 'number') {
+      if (e.duration < 60) return e.duration + 's';
+      if (e.duration < 3600) return Math.round(e.duration / 60) + ' min';
+      return (e.duration / 3600) + ' h';
+    }
+    return String(e.duration); // Kick parseModNotice already gives a human string ("10 minutes")
+  }
+  function modLogActionText(e) {
+    if (e.action === 'delete') return 'message deleted';
+    if (e.action === 'timeout') { const d = modLogDurText(e); return d ? 'timed out for ' + d : 'timed out'; }
+    if (e.action === 'ban') return 'banned';
+    return e.action;
+  }
+  function modLogVisible(e) {
+    // (1.2.3) an entry shows when it passes BOTH filters: the action-type
+    // filter and the username search (case-insensitive substring).
+    if (modFilter !== 'all' && e.action !== modFilter) return false;
+    if (modSearch && e.user.toLowerCase().indexOf(modSearch) < 0) return false;
+    return true;
+  }
+  function renderModLog() {
+    if (!modLogEl || !modLogOpen) return;
+    // (1.2.3) the search input is a persistent node, but clearing the
+    // panel detaches it and drops focus — save and restore both, so typing
+    // a name never loses the caret mid-word.
+    const searchHadFocus = modSearchEl && document.activeElement === modSearchEl;
+    const searchSel = modSearchEl ? [modSearchEl.selectionStart, modSearchEl.selectionEnd] : null;
+    modLogEl.textContent = '';
+    const head = document.createElement('div'); head.className = 'kvx-mod-head';
+    const title = document.createElement('span'); title.textContent = 'Moderation';
+    const shown = modLog.filter(modLogVisible).length;
+    const count = document.createElement('span'); count.className = 'kvx-mod-count';
+    count.textContent = shown + (shown === 1 ? ' event' : ' events') + ((modFilter === 'all' && !modSearch) ? '' : ' · ' + modLog.length + ' total');
+    const clear = document.createElement('button'); clear.type = 'button'; clear.textContent = 'Clear';
+    clear.addEventListener('click', () => { modLog = []; renderModLog(); });
+    const close = document.createElement('button'); close.type = 'button'; close.textContent = '✕'; close.title = 'Close moderation log'; close.className = 'kvx-mod-close';
+    close.addEventListener('click', () => toggleModLog(false));
+    head.append(title, count, clear, close);
+    modLogEl.appendChild(head);
+    // (1.2.3) filter by action type — one combined list, filtered in place.
+    const filterRow = document.createElement('div'); filterRow.className = 'kvx-mod-filter';
+    [['all', 'All'], ['delete', 'Deletes'], ['timeout', 'Timeouts'], ['ban', 'Bans']].forEach(([key, label]) => {
+      const b = document.createElement('button'); b.type = 'button'; b.textContent = label;
+      if (modFilter === key) b.classList.add('kvx-mod-f-on');
+      b.addEventListener('click', () => { modFilter = key; renderModLog(); });
+      filterRow.appendChild(b);
+    });
+    modLogEl.appendChild(filterRow);
+    // (1.2.3) username lookup: filters as you type, combines with the
+    // type filter above, and the count in the header shows how many events
+    // match — a repeat offender's history at a glance.
+    const searchRow = document.createElement('div'); searchRow.className = 'kvx-mod-searchrow';
+    if (!modSearchEl) {
+      modSearchEl = document.createElement('input');
+      modSearchEl.type = 'search';
+      modSearchEl.className = 'kvx-mod-search';
+      modSearchEl.placeholder = 'Search a username…';
+      modSearchEl.setAttribute('aria-label', 'Search moderation by username');
+      modSearchEl.addEventListener('input', () => { modSearch = modSearchEl.value.trim().toLowerCase(); renderModLog(); });
+    }
+    searchRow.appendChild(modSearchEl);
+    const clearSearch = document.createElement('button'); clearSearch.type = 'button'; clearSearch.textContent = '✕'; clearSearch.title = 'Clear search'; clearSearch.className = 'kvx-mod-search-clear';
+    clearSearch.addEventListener('click', () => { modSearch = ''; modSearchEl.value = ''; renderModLog(); modSearchEl.focus(); });
+    searchRow.appendChild(clearSearch);
+    modLogEl.appendChild(searchRow);
+    if (!shown) {
+      const empty = document.createElement('div'); empty.className = 'kvx-mod-empty';
+      empty.textContent = modSearch
+        ? 'No moderation for “' + modSearch + '” yet.'
+        : modFilter === 'all'
+          ? 'No moderation yet — deletes, timeouts and bans from Kick and Twitch will show here.'
+          : 'No ' + (modFilter === 'delete' ? 'deletes' : modFilter === 'timeout' ? 'timeouts' : 'bans') + ' yet.';
+      modLogEl.appendChild(empty);
+    } else {
+      for (let i = modLog.length - 1; i >= 0; i--) { // newest first
+        const e = modLog[i];
+        if (!modLogVisible(e)) continue;
+        const entry = document.createElement('div'); entry.className = 'kvx-mod-entry';
+        const row = document.createElement('div'); row.className = 'kvx-mod-row';
+        const logo = document.createElement('span'); logo.className = 'kvx-plat kvx-plat-' + (e.platform === 'twitch' ? 'twitch' : 'kick'); logo.title = e.platform === 'twitch' ? 'Twitch' : 'Kick'; logo.setAttribute('role', 'img'); logo.setAttribute('aria-label', e.platform === 'twitch' ? 'Twitch' : 'Kick');
+        const user = document.createElement('span'); user.className = 'kvx-mod-user'; user.textContent = e.user;
+        const act = document.createElement('span'); act.className = 'kvx-mod-act'; act.textContent = modLogActionText(e);
+        const time = document.createElement('span'); time.className = 'kvx-mod-time'; time.textContent = modLogTime(e.t);
+        row.append(logo, user, act, time);
+        entry.appendChild(row);
+        if (e.reason) { const r = document.createElement('div'); r.className = 'kvx-mod-reason'; r.textContent = 'Reason: ' + e.reason; entry.appendChild(r); }
+        if (e.html) { const q = document.createElement('div'); q.className = 'kvx-mod-text'; q.innerHTML = e.html; entry.appendChild(q); } // (1.2.3) the rendered body: emotes as images, exactly as the feed showed them — the HTML is the row's own built DOM (see modLogBodyHtml), never user-typed markup
+        else if (e.text) { const q = document.createElement('div'); q.className = 'kvx-mod-text'; q.textContent = '“' + e.text + '”'; entry.appendChild(q); }
+        if (e.context && e.context.length) { // (1.2.3) recent messages before the timeout/ban, with their time gaps — context, never a claim about which message caused it
+          const ctx = document.createElement('div'); ctx.className = 'kvx-mod-context';
+          const label = document.createElement('div'); label.className = 'kvx-mod-ctx-label';
+          label.textContent = 'Recent messages before the ' + (e.action === 'ban' ? 'ban' : 'timeout') + ':';
+          ctx.appendChild(label);
+          e.context.forEach((c) => {
+            const line = document.createElement('div'); line.className = 'kvx-mod-ctx-item';
+            if (c.html) { const h = document.createElement('span'); h.innerHTML = c.html; line.appendChild(h); } // (1.2.3) the context message renders its emotes too
+            else { const q = document.createElement('span'); q.className = 'kvx-mod-ctx-text'; q.textContent = '“' + c.text + '”'; line.appendChild(q); }
+            const g = document.createElement('span'); g.className = 'kvx-mod-ctx-gap'; g.textContent = modLogGapText(c.gap, e.action);
+            line.appendChild(document.createTextNode(' ')); line.appendChild(g);
+            ctx.appendChild(line);
+          });
+          entry.appendChild(ctx);
+        }
+        modLogEl.appendChild(entry);
+      }
+    }
+    if (searchHadFocus && modSearchEl) { // typing must keep the caret
+      modSearchEl.focus();
+      if (searchSel) { try { modSearchEl.setSelectionRange(searchSel[0], searchSel[1]); } catch (_) { /* jsdom / odd input types */ } }
+    }
+  }
+  function toggleModLog(force) {
+    if (!modLogEl) return;
+    const open = typeof force === 'boolean' ? force : !modLogOpen;
+    if (open && (!modLogOn() || !feedEl)) return; // never auto-opens, and nothing to open when the feature is off
+    if (open && feedDiagOpen) toggleFeedDiag(); // one sticky panel at a time
+    modLogOpen = open;
+    modLogEl.style.display = open ? 'block' : 'none';
+    if (open) {
+      if (feedModBtn) feedModBtn.classList.remove('kvx-mod-pulse'); // opened: the user has seen it
+      feedUserUp();
+      if (feedEl) feedEl.scrollTop = 0;
+      renderModLog();
+    }
+    if (sumEl) sumEl.style.display = (feedDiagOpen || modLogOpen || sumHidden || !S.summary || !S.summary.enabled) ? 'none' : '';
+  }
+  function modLogTwitchEvent(ev) {
+    if (!modLogOn()) return;
+    if (ev.id) { if (modLoggedIds.has(ev.id)) return; modLoggedIds.add(ev.id); if (modLoggedIds.size > 500) modLoggedIds.delete(modLoggedIds.keys().next().value); }
+    if (ev.mod === 'delete') {
+      // (1.2.3) the row leaves the feed entirely — no dimmed "deleted on
+      // Twitch" marker any more. A grouped repeat shrinks first (same as
+      // before); at count 0 the group row is dropped by that path.
+      const grouped = ev.targetMsgId ? repeatByMsgId.get(ev.targetMsgId) : null;
+      const hit = ev.targetMsgId ? feedEntries.find((e) => e.kind === 'twitch' && e.m && e.m.id === ev.targetMsgId) : null;
+      const html = modLogBodyHtml(hit || grouped); // (1.2.3) the row's own rendered body, emotes as images — captured before the row leaves the feed
+      if (grouped && grouped.group && !grouped.groupDeleted) { grouped.groupDeleted = true; repeatDeleteMember(grouped.group, grouped); }
+      if (hit && !hit.dead && !(hit.group && hit.group.count > 0)) { if (feedDiag) feedDiag.twitchDeletedMarked += 1; feedDropMod(hit); }
+      if (feedDiag) feedDiag.twitchSys['mod:delete'] = (feedDiag.twitchSys['mod:delete'] || 0) + 1;
+      modLogAdd({ platform: 'twitch', action: 'delete', user: ev.user || '', text: ev.deletedText || '', html, source: 'unknown', t: Number(ev.time) || Date.now() });
+    } else if (ev.mod === 'timeout' || ev.mod === 'ban') {
+      if (feedDiag) feedDiag.twitchSys['mod:' + ev.mod] = (feedDiag.twitchSys['mod:' + ev.mod] || 0) + 1;
+      modLogAdd({ platform: 'twitch', action: ev.mod, user: ev.user || '', duration: ev.duration || '', reason: ev.reason || '', source: 'moderator', t: Number(ev.time) || Date.now() });
+    }
+  }
+  function feedDropMod(old) {
+    // (1.2.3) a moderation removal: the row leaves the feed, but it is not
+    // a drop/trim, so it must not inflate the diagnostics "dropped" count.
+    const before = feedDiag ? feedDiag.feedDropped : 0;
+    feedDrop(old);
+    if (feedDiag) { feedDiag.feedDropped = before; feedDiag.modRemoved = (feedDiag.modRemoved || 0) + 1; }
   }
 
   /* ----- Chat summary (1.12.29, upgraded 1.2.0, rebuilt 1.2.2) -----
@@ -3952,7 +4274,7 @@
     if (!sumEl || !sumTextEl || !sumMetaEl) return;
     summaryRenderText(text, extra && extra.question, extra && extra.emoteImg);
     sumMetaEl.textContent = (kind === 'ai' ? 'AI summary' : 'Local summary') + (at ? ' · ' + diagAgo(at) : '') + (note ? ' · ' + note : '');
-    sumEl.style.display = (S.summary && S.summary.enabled && !sumHidden && !feedDiagOpen) ? '' : 'none';
+    sumEl.style.display = (S.summary && S.summary.enabled && !sumHidden && !feedDiagOpen && !modLogOpen) ? '' : 'none';
   }
   function summaryDetailRender() { // (1.12.37) expandable bar: the messages the summary was built from
     if (!sumDetailEl) return;
@@ -3999,7 +4321,7 @@
       feedEl.insertBefore(sumEl, feedEditEl);
       summaryLoadSaved();
     }
-    sumEl.style.display = (sumHidden || feedDiagOpen) ? 'none' : '';
+    sumEl.style.display = (sumHidden || feedDiagOpen || modLogOpen) ? 'none' : '';
   }
   async function summaryLoadSaved() {
     try {
@@ -4129,6 +4451,7 @@
     if (feedDiag) feedDiag.feedDropped += 1;
     if (feedIO && old.attached) feedIO.unobserve(old.node);
     old.node.remove();
+    old.attached = false; // (1.2.3) a dropped row is no longer attached: feedAttachPending picks its insertBefore reference from attached entries, and a detached node as ref throws NotFoundError and loses the whole pending batch — a late Twitch message arriving after a deletion hit exactly this (the row never appeared, and the error surfaced as window.onerror)
     if (old.src && feedSrc.get(old.src) === old) feedSrc.delete(old.src);
   }
   function feedInsert(entry) {
@@ -4640,8 +4963,13 @@
       // whose text is identical. Skip the re-copy (and the combo count)
       // for a deleted grouped message; the count above already moved.
       if (mem.deleted && entry.group) return;
+      if (mem.deleted && modLogOn()) { if (!entry.dead) feedDropMod(entry); return; } // (1.2.3) a deleted Kick row leaves the feed entirely; the deletion is in the moderation modal
       kickRefresh(entry, el); comboKick(entry); return;
     }
+    // (1.2.3) moderation never enters the feed: a deleted row and a
+    // timeout/ban/delete announcement have no feed entry (they live in the
+    // moderation modal). When the toggle is off, 1.2.2 behaviour applies.
+    if (modLogOn() && (mem.deleted || mem.modNotice === 'timeout' || mem.modNotice === 'ban' || mem.modNotice === 'delete')) { feedSrc.delete(el); return; }
     if (!fresh && !feedSeeding && Date.now() >= countQuietUntil) { feedSrc.delete(el); return; } // not new: a recycled row showing an older message
     const idx = Number(el.getAttribute('data-index'));
     // backlog (before the feed opened) keeps Kick's own order; live rows are stamped with the time they were noticed
@@ -4998,7 +5326,14 @@
     return w;
   }
   function mergedAddTwitchEvent(ev) {
-    if (!S.chat.combinedTwitchChat || !S.chat.twitchEvents || ev.channel !== mergedChannel() || !feedEl) return;
+    if (!S.chat.combinedTwitchChat || ev.channel !== mergedChannel() || !feedEl) return;
+    // (1.2.3) deletes/timeouts/bans never enter the feed any more: they go
+    // into the moderation modal instead — regardless of the twitchEvents
+    // setting, which now only governs subs/raids/room-state rows. When the
+    // moderation-log toggle is off, the 1.2.2 behaviour applies (feed rows
+    // per twitchEvents, in-place "deleted on Twitch" marking).
+    if (ev.kind === 'mod' && (ev.mod === 'delete' || ev.mod === 'timeout' || ev.mod === 'ban') && modLogOn()) { modLogTwitchEvent(ev); return; }
+    if (!S.chat.twitchEvents) return;
     if (ev.id && feedEntries.some((e) => e.kind === 'twitch-sys' && e.ev && e.ev.id === ev.id)) return;
     feedSyncFont();
     const t = Math.min(Number(ev.time) || Date.now(), Date.now());
@@ -5280,6 +5615,7 @@
     comboReset();
     feedEl = feedList = feedStatusEl = feedEditEl = feedPill = feedRoot = feedParent = null; feedEditing = false;
     feedDiagEl = feedDiagBtn = feedRetryBtn = null; feedDiagOpen = false;
+    modLogEl = feedModBtn = null; modLogOpen = false; modLog = []; // (1.2.3) the log is per feed mount (a new channel starts a fresh log)
     sumEl = sumTextEl = sumMetaEl = sumDetailEl = null; sumHidden = false; sumDetailOpen = false; sumLastAt = 0; sumBusy = false; sumLastLines = [];
     feedEntries = [];
     repeatGroups.clear(); repeatRecent.clear(); repeatByMsgId.clear(); // (1.2.1) no open groups survive a feed remount
@@ -5300,15 +5636,19 @@
     const diag = document.createElement('button'); diag.type = 'button'; diag.className = 'kvx-fs-diag-btn'; diag.textContent = 'ⓘ'; diag.title = 'Combined chat diagnostics — what is arriving, what is hidden, and why';
     diag.addEventListener('click', (e) => { e.stopPropagation(); toggleFeedDiag(); });
     feedDiagBtn = diag;
-    feedStatusEl.append(st, diag, edit, retry);
-    feedStatusEl.addEventListener('click', (e) => { if (e.target === retry || e.target === diag) return; openTwitchEdit(); });
+    const modBtn = document.createElement('button'); modBtn.type = 'button'; modBtn.className = 'kvx-fs-mod-btn'; modBtn.textContent = '⚖'; modBtn.title = 'Moderation log — deletions, timeouts and bans from Kick and Twitch';
+    modBtn.addEventListener('click', (e) => { e.stopPropagation(); toggleModLog(); });
+    feedModBtn = modBtn;
+    feedStatusEl.append(st, modBtn, diag, edit, retry);
+    feedStatusEl.addEventListener('click', (e) => { if (e.target === retry || e.target === diag || e.target === modBtn) return; openTwitchEdit(); });
     feedEditEl = document.createElement('div'); feedEditEl.className = 'kvx-feed-status kvx-fs-editor'; feedEditEl.style.display = 'none';
     feedDiagEl = document.createElement('div'); feedDiagEl.className = 'kvx-feed-diag'; feedDiagEl.style.display = 'none';
+    modLogEl = document.createElement('div'); modLogEl.className = 'kvx-feed-mod'; modLogEl.style.display = 'none';
     feedList = document.createElement('div'); feedList.className = 'kvx-feed-list';
     feedPill = document.createElement('button'); feedPill.type = 'button'; feedPill.id = 'kvx-feed-pill'; feedPill.style.display = 'none';
     feedPill.addEventListener('click', () => { feedPinned = true; feedFlush(); });
     feedPill.addEventListener('wheel', (e) => { if (e.deltaY < 0) feedUserUp(); }, { passive: true }); // the pill sits outside the feed: wheel over it must unpin too
-    feedEl.append(feedStatusEl, feedEditEl, feedDiagEl, feedList);
+    feedEl.append(feedStatusEl, feedEditEl, feedDiagEl, modLogEl, feedList);
     feedLastTop = 0; feedDragging = false; feedHover = false;
     feedEl.addEventListener('wheel', (e) => { if (e.deltaY < 0) feedUserUp(); }, { passive: true });
     window.addEventListener('wheel', feedWindowWheel, { capture: true, passive: true }); // (1.2.2) wheel over the native list area unpins too — the feed's own listener never sees it
@@ -5398,6 +5738,7 @@
     }
     setFeedStatus();
     if (feedDiagOpen) renderFeedDiag(); // panel refreshes live while open (mergedTick runs every second)
+    if (modLogOpen) renderModLog(); // (1.2.3) same for the moderation modal: new entries appear while it is open
     if (mounted) feedBlankGuard(); // blank-window recovery, once a second (runs pinned and unpinned; no-op without layout)
     if (mounted) repeatSweep(); // (1.2.1) close repeat groups past their open window
     // Kick's own (hidden) list must stay at the bottom or it stops rendering new messages and the feed would only get Twitch rows

@@ -42,10 +42,12 @@
     return el.value;
   }
 
-  function flash(msg) {
+  let flashTimer = null;
+  function flash(msg, ms) {
     const s = document.getElementById('status');
     s.textContent = msg;
-    setTimeout(() => { s.textContent = ''; }, 1500);
+    clearTimeout(flashTimer);
+    flashTimer = setTimeout(() => { s.textContent = ''; }, ms || 1500);
   }
 
   async function save() {
@@ -74,13 +76,172 @@
     saveTimer = setTimeout(save, 300);
   });
 
+  /* ---------- backup: stamped export, import migration + validation, preview, undo (1.2.3) ---------- */
+  const KVX_BACKUP_FORMAT = 'kick-companion-settings';
+  // (1.2.3) keys renamed in an earlier version map to their current names
+  // here. Verified against the shipped history (1.0.0–1.2.3, Chrome and
+  // Firefox): no settings key was ever renamed — the schema only grew (new
+  // keys) or lost removed features (collapseSpam, focusMode, timestamps,
+  // spamWindow, combo minUsers/windowSec/endSec) — so this table is empty
+  // today. When a key is renamed in future, add one line here and old
+  // backups keep working.
+  const KVX_BACKUP_MIGRATIONS = {};
+  // Array-valued settings and what their items must be: 'string' keeps
+  // only string items, 'mapping' keeps only {kick, twitch} string pairs.
+  const KVX_BACKUP_ARRAY_ITEMS = {
+    'filters.mutedWords': 'string', 'filters.mutedUsers': 'string', 'filters.botNames': 'string',
+    'highlights.keywords': 'string', 'highlights.users': 'string',
+    'chat.twitchChannels': 'mapping', 'clutter.customSelectors': 'string',
+  };
+
+  function migrateBackupSettings(obj) {
+    // Moves values from old key paths to their current names. Returns the
+    // migrations applied, e.g. ['chat.oldKey → chat.newKey']. A value the
+    // file already has under the new name always wins.
+    const moved = [];
+    for (const [from, to] of Object.entries(KVX_BACKUP_MIGRATIONS)) {
+      const fromKeys = from.split('.');
+      let src = obj, ok = true;
+      for (let i = 0; i < fromKeys.length - 1; i++) { src = src[fromKeys[i]]; if (!src || typeof src !== 'object') { ok = false; break; } }
+      if (!ok || src[fromKeys[fromKeys.length - 1]] === undefined) continue;
+      const value = src[fromKeys[fromKeys.length - 1]];
+      delete src[fromKeys[fromKeys.length - 1]];
+      const toKeys = to.split('.');
+      let dst = obj;
+      for (let i = 0; i < toKeys.length - 1; i++) { if (!dst[toKeys[i]] || typeof dst[toKeys[i]] !== 'object') dst[toKeys[i]] = {}; dst = dst[toKeys[i]]; }
+      if (dst[toKeys[toKeys.length - 1]] === undefined) dst[toKeys[toKeys.length - 1]] = value;
+      moved.push(from + ' → ' + to);
+    }
+    return moved;
+  }
+
+  function validateBackupSettings(raw) {
+    // Walks the defaults tree: a value with the wrong shape falls back to
+    // its default instead of being trusted. Missing keys are NOT failures
+    // — old backups predate newer settings. Returns { settings, failed,
+    // cleaned }: failed lists leaf paths reset to defaults (wrong type, or
+    // an enum outside its values); cleaned lists array paths where
+    // non-conforming items were dropped.
+    const failed = [], cleaned = [];
+    function walk(def, val, path) {
+      if (val === undefined) return Array.isArray(def) ? def.slice() : (def && typeof def === 'object' ? JSON.parse(JSON.stringify(def)) : def);
+      if (Array.isArray(def)) {
+        if (!Array.isArray(val)) { failed.push(path); return def.slice(); }
+        const kind = KVX_BACKUP_ARRAY_ITEMS[path];
+        if (kind === 'string') {
+          const kept = val.filter((x) => typeof x === 'string');
+          if (kept.length !== val.length) cleaned.push(path);
+          return kept;
+        }
+        if (kind === 'mapping') {
+          const kept = val.filter((x) => x && typeof x === 'object' && typeof x.kick === 'string' && x.kick && typeof x.twitch === 'string' && x.twitch);
+          if (kept.length !== val.length) cleaned.push(path);
+          return kept.map((x) => ({ kick: x.kick, twitch: x.twitch }));
+        }
+        return val.slice();
+      }
+      if (def && typeof def === 'object') {
+        if (!val || typeof val !== 'object' || Array.isArray(val)) { failed.push(path); return JSON.parse(JSON.stringify(def)); }
+        const out = {};
+        for (const k of Object.keys(def)) out[k] = walk(def[k], val[k], path ? path + '.' + k : k);
+        return out;
+      }
+      if (typeof val !== typeof def) { failed.push(path); return def; }
+      if (typeof def === 'number' && !Number.isFinite(val)) { failed.push(path); return def; }
+      if (path === 'summary.model' && val !== 'fast' && val !== 'smart') { failed.push(path); return def; }
+      if (path === 'translate.target' && !val) { failed.push(path); return def; }
+      return val;
+    }
+    return { settings: walk(KVX_DEFAULTS, raw, ''), failed, cleaned };
+  }
+
+  function parseBackupFile(text) {
+    // Reads a backup file. Returns { ok, meta, settings } or { ok: false,
+    // error } with one of the specific errors — never the generic one.
+    // Two shapes are accepted: the stamped export { meta, settings } and
+    // the legacy bare settings object (1.2.2 and earlier).
+    let parsed;
+    try { parsed = JSON.parse(text); } catch (e) { return { ok: false, error: 'Import failed: this file is not valid JSON.' }; }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return { ok: false, error: 'Import failed: this is not a Kick Companion settings backup.' };
+    let meta = null, raw = parsed;
+    if (parsed.settings !== undefined || parsed.meta !== undefined) {
+      if (parsed.meta && parsed.meta.format && parsed.meta.format !== KVX_BACKUP_FORMAT) return { ok: false, error: 'Import failed: this is not a Kick Companion settings backup.' };
+      if (!parsed.settings || typeof parsed.settings !== 'object' || Array.isArray(parsed.settings)) return { ok: false, error: 'Import failed: this is not a Kick Companion settings backup.' };
+      meta = parsed.meta || null;
+      raw = parsed.settings;
+    }
+    const hasKnown = Object.keys(KVX_DEFAULTS).some((k) => raw[k] !== undefined);
+    if (!hasKnown && !meta) return { ok: false, error: 'Import failed: this is not a Kick Companion settings backup.' };
+    return { ok: true, meta, settings: raw };
+  }
+
+  function backupChanges(next) {
+    // Per-section counts of settings that would change. The Gemini key is
+    // never counted: it is forced to the current key before this runs.
+    const counts = {};
+    const leafDiff = (a, b) => {
+      if (a && typeof a === 'object' && b && typeof b === 'object') {
+        let n = 0;
+        for (const k of Object.keys(a)) n += leafDiff(a[k], b[k]);
+        return n;
+      }
+      return JSON.stringify(a) !== JSON.stringify(b) ? 1 : 0;
+    };
+    for (const section of Object.keys(KVX_DEFAULTS)) {
+      const n = leafDiff(next[section], S[section]);
+      if (n) counts[section] = n;
+    }
+    return counts;
+  }
+
+  let pendingImport = null; // { settings, meta, failed, cleaned, migrated, changes } — set when a file is picked, cleared on Apply/Cancel
+  let importSnapshot = null; // settings before the last applied import, for Undo
+
+  function showImportPreview() {
+    const box = document.getElementById('importPreview');
+    const p = pendingImport;
+    if (!p) { box.hidden = true; return; }
+    const when = p.meta && p.meta.exportedAt ? new Date(p.meta.exportedAt) : null;
+    const whenText = when && !isNaN(when) ? when.toLocaleString() : 'unknown date';
+    const verText = p.meta && p.meta.version ? 'Kick Companion ' + p.meta.version : 'Legacy backup (no version stamp, from 1.2.2 or earlier)';
+    document.getElementById('importMeta').textContent = 'Backup from ' + verText + ', exported ' + whenText + '.';
+    const changesEl = document.getElementById('importChanges');
+    changesEl.textContent = '';
+    const sections = Object.keys(p.changes);
+    if (!sections.length) {
+      const li = document.createElement('li');
+      li.textContent = 'No settings would change — this backup matches what you have now.';
+      changesEl.appendChild(li);
+    } else {
+      sections.forEach((s) => {
+        const li = document.createElement('li');
+        li.textContent = s + ': ' + p.changes[s] + ' setting' + (p.changes[s] === 1 ? '' : 's') + ' will change';
+        changesEl.appendChild(li);
+      });
+    }
+    const notes = [];
+    if (p.migrated.length) notes.push('Migrated from older names: ' + p.migrated.join(', ') + '.');
+    if (p.failed.length) notes.push('These values were not valid and will use defaults instead: ' + p.failed.join(', ') + '.');
+    if (p.cleaned.length) notes.push('Some entries were dropped from these lists because they were not valid: ' + p.cleaned.join(', ') + '.');
+    notes.push('Your Gemini key is not in this file and stays unchanged.');
+    document.getElementById('importNotes').textContent = notes.join(' ');
+    box.hidden = false;
+  }
+
   document.getElementById('export').addEventListener('click', () => {
     const safe = JSON.parse(JSON.stringify(S));
-    safe.summary.geminiKey = ''; // secret: not written to backup files
-    const blob = new Blob([JSON.stringify(safe, null, 2)], { type: 'application/json' });
+    safe.summary.geminiKey = ''; // secret: not written to backup files, ever — no opt-in, no toggle
+    const version = api.runtime.getManifest().version;
+    const stamped = {
+      meta: { format: KVX_BACKUP_FORMAT, version, exportedAt: new Date().toISOString() },
+      settings: safe,
+    };
+    const blob = new Blob([JSON.stringify(stamped, null, 2)], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = 'kick-companion-settings.json';
+    const d = new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    a.download = 'kick-companion-settings-' + version + '-' + d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + '.json';
     a.click();
     URL.revokeObjectURL(a.href);
   });
@@ -88,17 +249,56 @@
   const file = document.getElementById('file');
   document.getElementById('import').addEventListener('click', () => file.click());
   file.addEventListener('change', async () => {
-    try {
-      const text = await file.files[0].text();
-      const keepKey = S.summary.geminiKey;
-      S = kvxMerge(KVX_DEFAULTS, JSON.parse(text));
-      if (!S.summary.geminiKey) S.summary.geminiKey = keepKey;
-      render();
-      await save();
-    } catch (e) {
-      flash('Import failed: not a valid settings file');
-    }
+    pendingImport = null;
+    showImportPreview();
+    const f = file.files[0];
+    if (!f) { file.value = ''; return; }
+    let text = '';
+    try { text = await f.text(); } catch (e) { flash('Import failed: could not read this file.', 6000); file.value = ''; return; }
+    const parsed = parseBackupFile(text);
+    if (!parsed.ok) { flash(parsed.error, 6000); file.value = ''; return; }
+    const migrated = migrateBackupSettings(parsed.settings);
+    const validated = validateBackupSettings(parsed.settings);
+    // The key never travels in a backup: the current in-browser key always
+    // stays, even if the file was hand-edited to contain one.
+    validated.settings.summary.geminiKey = S.summary.geminiKey;
+    pendingImport = {
+      settings: validated.settings,
+      meta: parsed.meta,
+      failed: validated.failed.filter((k) => k !== 'summary.geminiKey'),
+      cleaned: validated.cleaned,
+      migrated,
+      changes: backupChanges(validated.settings),
+    };
+    showImportPreview();
     file.value = '';
+  });
+
+  document.getElementById('importApply').addEventListener('click', async () => {
+    if (!pendingImport) return;
+    importSnapshot = JSON.parse(JSON.stringify(S));
+    S = pendingImport.settings;
+    pendingImport = null;
+    showImportPreview();
+    document.getElementById('importUndo').hidden = false;
+    render();
+    await save();
+    flash('Import applied');
+  });
+
+  document.getElementById('importCancel').addEventListener('click', () => {
+    pendingImport = null;
+    showImportPreview();
+  });
+
+  document.getElementById('importUndo').addEventListener('click', async () => {
+    if (!importSnapshot) return;
+    S = importSnapshot;
+    importSnapshot = null;
+    document.getElementById('importUndo').hidden = true;
+    render();
+    await save();
+    flash('Import undone');
   });
 
   document.getElementById('reset').addEventListener('click', async () => {
