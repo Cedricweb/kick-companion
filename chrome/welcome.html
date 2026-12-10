@@ -265,64 +265,48 @@
       </div>
 
 
-      <!-- ================= WHAT'S NEW IN 1.2.0 ================= -->
+      <!-- ================= WHAT'S NEW IN 1.2.2 ================= -->
       <section aria-labelledby="new-h" id="whatsnew">
-        <h2 id="new-h">What&rsquo;s new in 1.2.0</h2>
-        <p class="sub">This update makes the chat summary much better, and fixes a few things that were annoying.</p>
+        <h2 id="new-h">What&rsquo;s new in 1.2.2</h2>
+        <p class="sub">This update makes combined chat tougher in fast chat, and the summary smarter.</p>
 
         <div class="feat">
-          <div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#53fc18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 4.6L18.5 9l-4.7 1.4L12 15l-1.8-4.6L5.5 9l4.7-1.4L12 3Z"/><path d="M18.5 15.5l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8.8-2Z"/></svg></div>
+          <div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#53fc18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3Z"/><path d="M9 12l2 2 4-4"/></svg></div>
           <div>
-            <h3>Better chat summary</h3>
-            <p>The summary is now <strong>4–5 sentences</strong>, refreshed <strong>every 2 minutes</strong> (was 5), and it refreshes right away when chat suddenly speeds up. You can pick the AI model in Settings — <strong>Fast or Smart</strong>. Without a key, the local summary now names the top emote with its real count and quotes a real repeated message. There is also a <strong>Copy button</strong> on the summary bar.</p>
-          </div>
-        </div>
-
-        <div class="feat">
-          <div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#53fc18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg></div>
-          <div>
-            <h3>Scrolling up pauses the chat</h3>
-            <p>Scrolling up now really pauses the feed. A <strong>&ldquo;N new messages&rdquo;</strong> button appears — tap it, or scroll back down to the bottom, to jump back to live.</p>
+            <h3>Chat no longer goes blank in fast chat</h3>
+            <p>In very fast chat the combined feed could go blank. That is fixed: the feed now keeps its shape no matter how fast chat moves, and if anything does go wrong it <strong>fixes itself</strong> instead of staying blank.</p>
           </div>
         </div>
 
         <div class="feat">
           <div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#53fc18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 11h16M4 16h10"/></svg></div>
           <div>
-            <h3>Real compact chat</h3>
-            <p>Compact chat now shrinks the message font to about <strong>90%</strong> and makes emotes smaller too, and the summary bar gets smaller as well. Turn it on in Settings or the K panel.</p>
+            <h3>Repeated messages fold into one row</h3>
+            <p>When lots of people send the exact same message, it now <strong>folds into one row with a count</strong> — KEKW &times; 400 instead of hundreds of identical rows. You can turn this off in Settings if you would rather see every repeat.</p>
           </div>
         </div>
 
         <div class="feat">
           <div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#53fc18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4h4v5l4-5h5l-6 8 6 8h-5l-4-5v5H6z" fill="#53fc18" stroke="none"/></svg></div>
           <div>
-            <h3>Kick rows now show a Kick logo</h3>
-            <p>In combined chat, Kick messages now show a small <strong>green Kick logo</strong>, just like Twitch messages show a Twitch logo — so you can tell at a glance which chat a message came from.</p>
+            <h3>The K button sits where it should</h3>
+            <p>The K button in the top bar could sit on top of the button next to it. It now measures the <strong>real space</strong> and leaves a proper gap, so the top bar looks tidy.</p>
           </div>
         </div>
 
         <div class="feat">
-          <div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#53fc18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10.2 9.3v5.4l4.8-2.7-4.8-2.7Z" fill="#53fc18" stroke="none"/></svg></div>
+          <div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#53fc18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 4.6L18.5 9l-4.7 1.4L12 15l-1.8-4.6L5.5 9l4.7-1.4L12 3Z"/><path d="M18.5 15.5l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8.8-2Z"/></svg></div>
           <div>
-            <h3>K button stays out of the player</h3>
-            <p>The K button only lives in Kick&rsquo;s top bar now. In theatre mode there is simply no K button floating over the player — it comes back on its own when you leave theatre mode. It sits on the <strong>right of the button next to it</strong>, with the same even space on both sides, so the top bar looks tidy.</p>
+            <h3>A smarter chat summary</h3>
+            <p>The AI summary now picks out <strong>real topics</strong> instead of filler words, shows the top emote as an <strong>actual emote</strong>, and reads the mood of chat better. Summaries feel <strong>more different</strong> each time, too. A bare &ldquo;?&rdquo; on its own can no longer win as the most-asked question.</p>
           </div>
         </div>
 
         <div class="feat">
-          <div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#53fc18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 3.5v2.6M12 17.9v2.6M3.5 12h2.6M17.9 12h2.6M6 6l1.8 1.8M16.2 16.2 18 18M18 6l-1.8 1.8M7.8 16.2 6 18"/></svg></div>
+          <div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#53fc18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg></div>
           <div>
-            <h3>Settings, redesigned</h3>
-            <p>Settings is now <strong>dark and Kick-green, with tabs</strong> instead of one long page: Quick, Chat, AI features, Filtering, Highlights, Player, Diagnostics and Backup. The most-used settings are on the Quick tab first, every setting has one short plain line explaining it, and there is a <strong>search box</strong> to find any setting. List fields are tucked behind &ldquo;Edit lists&rdquo; until you need them, and each tab has its own <strong>Reset this section</strong> button.</p>
-          </div>
-        </div>
-
-        <div class="feat">
-          <div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#53fc18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
-          <div>
-            <h3>This welcome page now works properly</h3>
-            <p>The buttons on this page did nothing in a real install before — the page&rsquo;s code was blocked by Chrome. That is fixed: <strong>Turn on, Turn off and Open settings work</strong> now.</p>
+            <h3>Scrolling up really holds your place</h3>
+            <p>Scrolling up now pauses the feed properly, even when you scroll over the Kick chat itself. The feed <strong>stays where you left it</strong> instead of jumping back down.</p>
           </div>
         </div>
       </section>
@@ -352,7 +336,7 @@
           <div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#53fc18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 4.6L18.5 9l-4.7 1.4L12 15l-1.8-4.6L5.5 9l4.7-1.4L12 3Z"/><path d="M18.5 15.5l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8.8-2Z"/></svg></div>
           <div>
             <h3>A short summary of the chat</h3>
-            <p>A small bar at the top of the feed tells you, in 4–5 sentences, <strong>what chat is talking about and how it feels</strong>, refreshed every 2 minutes.</p>
+            <p>A small bar at the top of the feed tells you, in 3–6 sentences, <strong>what chat is talking about and how it feels</strong>, refreshed every 2 minutes.</p>
             <p class="opt"><strong>Good to know:</strong> the summary works with no setup. If you want the smarter AI version, you can add a free Gemini key in Settings later. It is <strong>optional — not required</strong>.</p>
           </div>
         </div>

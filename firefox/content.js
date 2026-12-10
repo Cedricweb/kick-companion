@@ -1165,7 +1165,7 @@
 
   // (1.2.0, nav gap) Fixed 32px host: the button must never stretch or
   // become a flex item that re-distributes a wide nav row.
-  const UI_HOST_CSS = 'all:initial;position:relative;display:inline-flex;align-items:center;justify-content:center;flex:0 0 32px;width:32px;height:32px;margin:0;padding:0;';
+  const UI_HOST_CSS = 'all:initial;position:relative;display:inline-flex;align-items:center;justify-content:flex-start;flex:0 0 32px;width:32px;height:32px;margin:0;padding:0;overflow:visible;';
 
   // (1.2.0, stray divider line) Kick puts a thin non-interactive divider
   // line between some nav items. That line can land between the K button
@@ -1400,7 +1400,50 @@
     if (!ui || !ui.wrap || !ui.host || !ui.wrap.isConnected) return;
     const gap = visibleWrapperGap(ui.wrap.parentElement);
     if (ui.wrap.style.gap !== gap) ui.wrap.style.gap = gap;
-    if (ui.host.style.marginLeft !== '0px') ui.host.style.marginLeft = '0px';
+    // (1.2.3) Overlap fix. The static gap above assumes the anchor's layout
+    // box is its visible box. Live screenshot 2026-12-10: K was drawn 6px
+    // ON TOP of the chest button (K 131-163, chest 105-137) — the chest's
+    // visible background extends past its layout box (or K is shifted), so
+    // gap:8px was not enough. Measure the real visible right edge of the
+    // anchor (itself + descendants) against K's real left edge, and push K
+    // right with a positive margin-left only as far as needed to leave a
+    // visible gap. Relative measurement (both inside the wrapper), so it
+    // does not depend on where the wrapper sits in the nav, and it is
+    // computed from the margin-free position, so it cannot ratchet.
+    let wantMargin = 0;
+    try {
+      const anchor = Array.from(ui.wrap.childNodes).find((n) => n !== ui.host && n.nodeType === 1);
+      if (anchor) {
+        let right = anchor.getBoundingClientRect().right;
+        const kids = anchor.querySelectorAll('*');
+        for (let i = 0; i < kids.length && i < 80; i++) {
+          const r = kids[i].getBoundingClientRect();
+          if (r.width > 0 && r.height > 0 && r.right > right) right = r.right;
+        }
+        const curMl = parseFloat(ui.host.style.marginLeft) || 0;
+        const fabEl = ui.root.querySelector('#fab');
+        const inWrapEl = ui.root.querySelector('#wrap');
+        // The host box and the drawn K button can differ (the live report showed the host
+        // exactly 8px clear of the chest while K was drawn 14px to the left), so use the
+        // button that is actually painted.
+        const hostLeft = (fabEl ? fabEl.getBoundingClientRect() : ui.host.getBoundingClientRect()).left;
+        const naturalLeft = hostLeft - curMl;
+        const want = parseFloat(visibleWrapperGap(ui.wrap.parentElement)) || 8; // match the nav row's gap between the other buttons
+        const need = want - (naturalLeft - right);
+        if (Number.isFinite(need)) wantMargin = Math.min(32, Math.max(0, Math.round(need)));
+        const rr = (el) => { const r = el.getBoundingClientRect(); return Math.round(r.left) + ',' + Math.round(r.top) + ' ' + Math.round(r.width) + 'x' + Math.round(r.height); };
+        const hcs = getComputedStyle(ui.host), acs = getComputedStyle(anchor), wcs = getComputedStyle(ui.wrap);
+        ui.lastGapInfo = {
+          build: '1.2.2', fab: fabEl ? rr(fabEl) : '-', shadowWrap: inWrapEl ? rr(inWrapEl) : '-', want, anchorRight: Math.round(right), hostLeftNatural: Math.round(naturalLeft), appliedMargin: wantMargin,
+          anchor: anchor.tagName.toLowerCase() + ' ' + rr(anchor) + ' mr=' + acs.marginRight + ' ml=' + acs.marginLeft + ' tf=' + acs.transform + ' flex=' + acs.flex,
+          host: rr(ui.host) + ' ml=' + hcs.marginLeft + ' tf=' + hcs.transform + ' translate=' + hcs.translate + ' pos=' + hcs.position,
+          wrap: rr(ui.wrap) + ' gap=' + wcs.gap + ' dir=' + wcs.flexDirection + ' tf=' + wcs.transform,
+          wrapParent: ui.wrap.parentElement ? ui.wrap.parentElement.tagName.toLowerCase() + '.' + String(ui.wrap.parentElement.className).slice(0, 60) + ' ' + rr(ui.wrap.parentElement) + ' gap=' + getComputedStyle(ui.wrap.parentElement).gap : '-'
+        };
+      }
+    } catch (_) { wantMargin = 0; }
+    const mlStr = wantMargin + 'px';
+    if (ui.host.style.marginLeft !== mlStr) ui.host.style.marginLeft = mlStr;
     // Clear any visual-only displacement on the host (see the comment
     // above: the live screenshot showed K's visual box 14px left of
     // its layout box, with the layout itself exactly at gap-8
@@ -1484,10 +1527,12 @@
                                  background: #2b2f31; color: #f2f2f2; font-size: 14px; font-weight: 700;
                                  display: inline-flex; align-items: center; justify-content: center; padding: 0;
                                  transition: background .15s; }
+        #fabk { width: 16px; height: 16px; display: block; flex: none; pointer-events: none; }
         :host([data-nav]) #fab:hover, :host([data-nav]) #fab.open { background: #3a3f42; opacity: 1; }
         :host([data-nav]) #fab.claim { color: #53fc18; box-shadow: none; background: #1a2b12; }
         :host([data-nav]) #badge { top: -4px; right: -4px; }
-        #wrap { position: relative; }
+        #wrap { position: relative; flex: none; width: 32px; height: 32px; }
+        :host([data-nav]) #fab { position: absolute; left: 0; top: 0; }
         #badge { position: absolute; top: -5px; right: -5px; min-width: 16px; padding: 0 4px; height: 16px;
                  border-radius: 8px; background: var(--kick); color: #111; font-size: 10px; font-weight: 700;
                  line-height: 16px; text-align: center; pointer-events: none; }
@@ -1603,7 +1648,7 @@
         .d .sub { color: var(--mut); }
         .dnote { color: #53fc18; font-size: 12px; padding: 4px 0; }
       </style>
-      <div id="wrap"><button id="fab" title="Kick Companion">K</button><span id="badge" hidden>0</span></div>
+      <div id="wrap"><button id="fab" title="Kick Companion" aria-label="Kick Companion"><svg id="fabk" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="M3.4 1.5v13 M12.2 1.5L5.2 8.1 M6.9 7.2l5.6 7.3" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="miter"/></svg></button><span id="badge" hidden>0</span></div>
       <div id="panel" hidden role="dialog" aria-label="Kick Companion">
         <div class="aur" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
         <div class="head">
@@ -2570,7 +2615,7 @@
     out.overlays = {};
     ['kvx-ui', 'kvx-stats', 'kvx-toolbar', 'kvx-search', 'kvx-user', 'kvx-toast'].forEach((id) => {
       const el = document.getElementById(id);
-      out.overlays[id] = el ? { display: el.style.display || 'shown', rect: rectOf(el), parent: el.parentElement ? el.parentElement.tagName.toLowerCase() : '-' } : 'not mounted';
+      out.overlays[id] = el ? { display: el.style.display || 'shown', rect: rectOf(el), parent: el.parentElement ? el.parentElement.tagName.toLowerCase() : '-', gap: (id === 'kvx-ui' && ui && ui.lastGapInfo) ? ui.lastGapInfo : undefined } : 'not mounted';
     });
     // (1.2.0) Only a real problem when a nav is visible: in theatre mode the
     // button is intentionally unmounted, so no nav means no warning.
@@ -3137,6 +3182,7 @@
   let feedDiagEl = null, feedDiagBtn = null, feedRetryBtn = null, feedDiagOpen = false; // (1.12.25) in-feed diagnostics panel
   let sumEl = null, sumTextEl = null, sumMetaEl = null, sumDetailEl = null, sumHidden = false, sumDetailOpen = false; // (1.12.29) pinned chat summary bar; sumHidden was dropped by the 1.12.37 edit and broke every feed mount in Firefox strict mode (fixed 1.12.38)
   let sumLastAt = 0, sumBusy = false, sumLastLines = []; // last summary time; a summary is already being written
+  let sumPrevExtract = null; // (1.2.2) the previous window's extraction, in memory only: the AI is told how the mood changed since the last summary. Never stored — the saved-summary rule (last summary per channel only) stands.
   let sumRateBaseline = 0, sumLastSpikeAt = 0; // (1.2.0) rolling chat-speed baseline for spike detection
   let feedPending = [], feedIO = null;   // rows waiting to be attached in the next frame; observer that pauses animated emotes outside the view
   let feedEntries = [];            // sorted by t (true message time): { t, arrival, kind:'kick'|'twitch'|'twitch-sys'|'combo', node, fp, src, m, seq }
@@ -3610,18 +3656,27 @@
     if (sumEl) sumEl.style.display = (feedDiagOpen || sumHidden || !S.summary || !S.summary.enabled) ? 'none' : ''; // (1.12.29) the summary bar hides while diagnostics is open, so the two sticky bars never overlap
   }
 
-  /* ----- Chat summary (1.12.29, upgraded 1.2.0) -----
-     Pinned bar at the top of the combined feed: 4-5 sentences on the mood of
+  /* ----- Chat summary (1.12.29, upgraded 1.2.0, rebuilt 1.2.2) -----
+     Pinned bar at the top of the combined feed: 3-6 sentences on the mood of
      chat, the main topics and the question chat keeps repeating, refreshed
      every 2 minutes (plus a manual refresh button, and an immediate refresh
-     when chat speed suddenly jumps). With a Gemini key the text is written
-     by the AI service (background call, free tier, Fast or Smart model as
-     picked in Options); without a key it is a local template summary built
-     from the same messages, so the bar works with no setup. The stream's
-     title/category are passed to the AI as background context only and are
-     never written into the summary text. The last summary per channel is
-     saved, so when the stream is offline the bar still shows the recap of
-     the last session. */
+     when chat speed suddenly jumps). Two stages: the tab first extracts
+     structured facts from the last 2 minutes (topics with counts, the top
+     repeated question, the mood and how it changed, the top emote, the pace)
+     — counting real messages, not rows, so a repeat group stands for every
+     copy folded into it, and Twitch messages count too (their text lives in
+     entry.m.text, not entry.text) — and then, with a Gemini key, the AI
+     writes the sentences from those facts only, never inventing anything.
+     Usernames are stripped before anything is sent: the prompt carries no
+     chatter's name. The stream's title/category are passed to the AI as
+     background context only and are never written into the summary text.
+     The repeated question is bold in the bar and the top emote is shown as
+     its real emote image (7TV/BTTV/FFZ/Kick). Without a key the bar shows
+     the simple local template summary with a friendly note that a free
+     Gemini key unlocks the full AI version. If the key is invalid the bar
+     says so; if the AI call itself fails it says to try again later. The
+     last summary per channel is saved, so when the stream is offline the
+     bar still shows the recap of the last session. */
   const SUMMARY_EVERY_MS = 2 * 60 * 1000; // (1.2.0) was 5 min: summarise the last 2 minutes, every 2 minutes
   const SUMMARY_WINDOW_MS = 2 * 60 * 1000;
   const SUMMARY_SPIKE_MIN_RATE = 6; // (1.2.0) spike: chat speed in messages/second that counts as a jump
@@ -3630,13 +3685,19 @@
   const SUMMARY_SPIKE_COOLDOWN_MS = 60 * 1000; // at least this long between spike refreshes
   const SUMMARY_STALE_MS = 30 * 60 * 1000; // a saved summary older than this is labelled "last session", not just stale
   const SUMMARY_MIN_LINES = 5;
+  // (1.2.2) one place for an entry's message text and sender. Twitch
+  // entries never set .text — their text and user live on entry.m — so
+  // reading e.text directly silently dropped every Twitch message from the
+  // summary (and from the raw counts). Kick entries carry .text/.user.
+  function summaryEntryText(e) { return (e && e.kind === 'twitch') ? (e.m && e.m.text) || '' : (e && e.text) || ''; }
+  function summaryEntryUser(e) { return (e && e.kind === 'twitch') ? (e.m && e.m.user) || '' : (e && e.user) || ''; }
   function summaryCollect() {
     const since = Date.now() - SUMMARY_WINDOW_MS;
     const lines = [];
     for (let i = feedEntries.length - 1, n = 0; i >= 0 && n < 250; i--) {
       const e = feedEntries[i];
       if (!e || (e.kind !== 'kick' && e.kind !== 'twitch') || !e.t || e.t < since) continue;
-      const t = String(e.text || '').replace(/\s+/g, ' ').trim();
+      const t = String(summaryEntryText(e) || '').replace(/\s+/g, ' ').trim();
       if (!t || t.startsWith('!')) continue;
       // (1.2.1) a group row stands for every copy folded into it: count
       // it up to the de-duplication cap (3) below, so the topics, the AI
@@ -3648,88 +3709,248 @@
     const seen = new Map(); // the same spam line over and over drowns the topics: keep at most 3 of each
     return lines.filter((l) => { const c = (seen.get(l) || 0) + 1; seen.set(l, c); return c <= 3; });
   }
-  const SUMMARY_STOP = new Set('the a an and or to of in is it you i im ive id ill youre your we us our they them he she his her this that these those for on with at by from as are was were be been not no so but just like when what how why who all any can could will would should do does did get got go going come see know think really very much more most now then here there out up down over under about into than too also dont cant wont isnt arent didnt doesnt couldnt shouldnt wouldnt wasnt werent havent hasnt hadnt aint thats theres heres whats lets'.split(' ')); // (1.12.33) added the apostrophe-less contractions chatters actually type, so "dont" stops showing up as a topic
+  const SUMMARY_STOP = new Set('the a an and or to of in is it you i im ive id ill youre your we us our they them he she his her this that these those for on with at by from as are was were be been not no so but just like when what how why who all any can could will would should do does did get got go going come see know think really very much more most now then here there out up down over under about into than too also dont cant wont isnt arent didnt doesnt couldnt shouldnt wouldnt wasnt werent havent hasnt hadnt aint thats theres heres whats lets mhm hmm yeah yep ok okay yes lol lmao'.split(' ')); // (1.12.33) added the apostrophe-less contractions chatters actually type, so "dont" stops showing up as a topic; (1.2.2) filler words added — mood/filler, never topics
+  const SUMMARY_GENERIC = new Set('chat stream clip live video watching watch'.split(' ')); // (1.2.2) words that describe the stream itself, never a subject — 'chat'/'stream' spam is never a topic
   const SUMMARY_MOOD = {
-    hyped: ['pog', 'poggers', 'pogu', 'w', 'lets go', 'letsgo', 'hype', 'hyped', 'insane', 'crazy', 'lol', 'lmao', 'kek', 'omg', 'wtf', 'clutch', 'gg', 'ggs', 'pogchamp', 'letsgoo'],
+    hyped: ['pog', 'poggers', 'pogu', 'lets go', 'letsgo', 'hype', 'hyped', 'insane', 'crazy', 'kek', 'omg', 'wtf', 'clutch', 'gg', 'ggs', 'pogchamp', 'letsgoo'], // (1.2.2) 'lol', 'lmao' and 'w' dropped: too constant in chat to tell one mood from another
     frustrated: ['rip', 'sad', 'unlucky', 'boring', 'dead', 'scam', 'rigged', 'trash', 'worst', 'cringe', 'f'],
     warm: ['love', 'cute', 'wholesome', 'best', 'goat', 'beautiful', 'amazing', 'great', 'nice', 'happy', 'blessed']
   };
-  function summaryLocal(lines, ctx) {
-    // (1.2.0) local summary, built to read almost like the AI one: mood, pace,
-    // top emote with its real count, topics, the question chat keeps repeating,
-    // and one real quoted message. Nothing is invented: every quote and every
-    // question is copied from the messages in this window. The stream context
-    // (title/category) is never printed here — it only keeps the game's name
-    // out of the topic list, so the summary never names the game itself.
-    const joined = lines.join(' ').toLowerCase();
-    const counts = {};
-    for (const [mood, words] of Object.entries(SUMMARY_MOOD)) {
-      counts[mood] = 0;
-      for (const w of words) {
-        const m = joined.match(new RegExp('(^|[^a-z])' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '([^a-z]|$)', 'g'));
-        counts[mood] += m ? m.length : 0;
+  // (1.2.2) mood words as one token -> mood map, built ONCE at load: the
+  // extraction tokenizes each distinct message once and does O(1) Map
+  // lookups per token — no regex per mood word per message. Single-token
+  // words and two-token phrases ('lets go') share the map; the bigram
+  // check reads the token and the next one.
+  const SUMMARY_MOOD_TOKEN = new Map();
+  for (const [mood, words] of Object.entries(SUMMARY_MOOD)) for (const w of words) SUMMARY_MOOD_TOKEN.set(w, mood);
+  // (1.2.2) the lowercase emote-name lookup, built ONCE and cached: the
+  // topics filter and the top-emote counter share it (O(1) lookups, never
+  // a scan per message). Rebuilt only when a map changes — a
+  // kvxMergedTwitchEmotes message, or a new Kick emote learned — via
+  // emoteLookupInvalidate() at those two sites.
+  let emoteLookupCache = null;
+  function emoteLookup() {
+    if (emoteLookupCache) return emoteLookupCache;
+    const canonical = new Map(); // lowercase name -> the map's canonical key (original case), so the image lookup resolves
+    for (const m of [twitchEmoteMap, kickEmoteMap]) for (const k of m.keys()) { const low = String(k).toLowerCase(); if (!canonical.has(low)) canonical.set(low, k); }
+    emoteLookupCache = { set: new Set(canonical.keys()), canonical };
+    return emoteLookupCache;
+  }
+  function emoteLookupInvalidate() { emoteLookupCache = null; }
+  function summaryRawWindow() {
+    // (1.2.2) the raw window: every real message in the last 2 minutes,
+    // with repeat groups expanded to every copy folded into them (a group
+    // row stands for its full count, so a KEKW storm reads as a storm, not
+    // one KEKW), and the senders seen in the window (for username
+    // stripping). Commands (!) are not chat.
+    const texts = [], users = new Set();
+    const since = Date.now() - SUMMARY_WINDOW_MS;
+    for (let i = feedEntries.length - 1; i >= 0 && texts.length < 1000; i--) {
+      const e = feedEntries[i];
+      if (!e || (e.kind !== 'kick' && e.kind !== 'twitch') || !e.t || e.t < since) continue;
+      const tt = String(summaryEntryText(e) || '').replace(/\s+/g, ' ').trim();
+      if (!tt || tt.startsWith('!')) continue;
+      const u = summaryEntryUser(e);
+      if (u) users.add(u);
+      // (1.2.2) a group row stands for every copy folded into it, and the
+      // folded members left the feed — their senders only survive on the
+      // group itself (kept after the group closes, so a storm still counts
+      // every person who sent it, not just the first sender).
+      if (e.group && e.group.users) e.group.users.forEach((mu) => { if (mu) users.add(mu); });
+      const reps = repeatMessageCount(e);
+      for (let k = 0; k < reps && texts.length < 1000; k++) texts.push(tt);
+    }
+    return { texts, users: Array.from(users) };
+  }
+  function summaryExtract(lines, raw, ctx) {
+    // (1.2.2) stage one of the AI summary: structured facts counted from
+    // the window, so the AI writes from data instead of guessing. Counts
+    // use the raw window (every real message); topics use the de-duplicated
+    // lines, so one spam line cannot become a "topic" on its own. Plain
+    // data only — safe to send to the AI, and safe to test without a key.
+    // (1.2.2) emote names, from the cached lookup shared by the topics
+    // filter and the top-emote counter below: a word only counts as an
+    // emote when it is in one of the maps — shouting or a made-up
+    // all-caps word never does. The cache is built once and rebuilt only
+    // when a map changes, never per extraction.
+    const emoteCanonical = emoteLookup().canonical; // lowercase name -> canonical key (original case), so the image lookup resolves
+    // Mood: count per DISTINCT message text, not raw occurrences — one
+    // spammed line must not decide the mood. Each distinct text is
+    // tokenized once and every token (plus each adjacent pair, for
+    // two-word phrases like 'lets go') is one O(1) lookup in the
+    // prebuilt mood map — linear in the window, no regex per mood word.
+    // Tokenizing per text also keeps a phrase from matching across two
+    // different messages, which the old joined-text scan could do.
+    const counts = { hyped: 0, frustrated: 0, warm: 0 };
+    for (const text of new Set(raw.texts)) {
+      const toks = String(text).toLowerCase().match(/[a-z0-9_]+/g);
+      if (!toks) continue;
+      for (let i = 0; i < toks.length; i++) {
+        const m1 = SUMMARY_MOOD_TOKEN.get(toks[i]);
+        if (m1) counts[m1] += 1;
+        if (i + 1 < toks.length) {
+          const m2 = SUMMARY_MOOD_TOKEN.get(toks[i] + ' ' + toks[i + 1]);
+          if (m2) counts[m2] += 1;
+        }
       }
     }
+    // A mood wins only when it has at least 3 distinct-message hits and
+    // clearly beats the runner-up (≥ 1.5×; a 0 runner-up always loses to a
+    // ≥ 3 best). Otherwise the chat reads as relaxed, not hyped /
+    // frustrated / warm on the strength of one or two stray words.
     let mood = 'relaxed';
-    const best = Object.entries(counts).sort((a, b) => b[1] - a[1])[0];
-    if (best && best[1] >= 3) mood = best[0] === 'hyped' ? 'hyped' : best[0] === 'frustrated' ? 'frustrated' : 'warm';
-    // counts use the raw window, not the de-duplicated lines summaryCollect
-    // returns: its cap of 3 identical lines would otherwise under-report how
-    // often chat really repeated an emote or a question.
-    const rawLines = [];
-    {
-      const since = Date.now() - SUMMARY_WINDOW_MS;
-      for (let i = feedEntries.length - 1; i >= 0 && rawLines.length < 1000; i--) {
-        const e = feedEntries[i];
-        if (!e || (e.kind !== 'kick' && e.kind !== 'twitch') || !e.t || e.t < since) continue;
-        const tt = String(e.text || '').replace(/\s+/g, ' ').trim();
-        if (!tt || tt.startsWith('!')) continue;
-        // (1.2.1) the raw window counts real messages, so a group row
-        // stands for every copy folded into it — otherwise a KEKW storm
-        // would read as a single KEKW and the top-emote / repeated-
-        // question counts would be wrong.
-        const reps = repeatMessageCount(e);
-        for (let k = 0; k < reps && rawLines.length < 1000; k++) rawLines.push(tt);
-      }
-    }
-    const pace = rawLines.length > 60 ? 'very fast' : rawLines.length > 24 ? 'fast' : rawLines.length > 6 ? 'steady' : 'quiet';
+    const ranked = Object.entries(counts).sort((a, b) => b[1] - a[1]);
+    const bestCount = ranked[0] ? ranked[0][1] : 0;
+    const secondCount = ranked[1] ? ranked[1][1] : 0;
+    if (bestCount >= 3 && bestCount >= secondCount * 1.5) mood = ranked[0][0];
+    const pace = raw.texts.length > 60 ? 'very fast' : raw.texts.length > 24 ? 'fast' : raw.texts.length > 6 ? 'steady' : 'quiet';
     const catWords = new Set(ctx && ctx.category ? String(ctx.category).toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 4) : []); // category words (e.g. 'just chatting' -> just, chatting)
+    // Topics: generic words ('chat', 'stream', ...) can never be a topic,
+    // and an emote name only counts when it appears inside a real sentence
+    // — a line of ≥3 words that also says something real (at least one
+    // word that is neither a stop word nor an emote name). Standalone
+    // emote spam never becomes a topic. When in doubt, exclude.
     const words = {};
-    lines.join(' ').toLowerCase().replace(/[^a-z0-9' ]/g, ' ').split(/\s+/).forEach((w) => {
-      if (w.length < 3 || SUMMARY_STOP.has(w)) return;
-      if (catWords.has(w)) return; // the stream's game/category is context, not a topic to name
-      words[w] = (words[w] || 0) + 1;
+    lines.forEach((line) => {
+      const lineWords = String(line).toLowerCase().replace(/[^a-z0-9' ]/g, ' ').split(/\s+/).filter(Boolean);
+      const saysSomething = lineWords.length >= 3 && lineWords.some((w) => w.length >= 3 && !SUMMARY_STOP.has(w) && !emoteCanonical.has(w));
+      lineWords.forEach((w) => {
+        if (w.length < 3 || SUMMARY_STOP.has(w)) return;
+        if (catWords.has(w)) return;
+        if (SUMMARY_GENERIC.has(w)) return; // 'chat'/'stream' spam is never a subject
+        if (emoteCanonical.has(w) && !saysSomething) return; // emote spam is not a topic
+        words[w] = (words[w] || 0) + 1;
+      });
     });
-    const topics = Object.entries(words).filter(([, c]) => c >= 2).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([w]) => w);
+    const topics = Object.entries(words).filter(([, c]) => c >= 2).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([w, c]) => ({ word: w, count: c }));
+    // Top emote: tokenize the raw texts and count only tokens that are
+    // real emotes in the maps (case-insensitive). The old regex counted
+    // ANY all-caps word and missed lowercase emotes entirely.
     const emoteCounts = {};
-    (rawLines.join(' ').match(/\b[A-Z]{3,}\b/g) || []).forEach((w) => { emoteCounts[w] = (emoteCounts[w] || 0) + 1; });
-    const topEmote = Object.entries(emoteCounts).sort((a, b) => b[1] - a[1])[0];
+    (raw.texts.join(' ').toLowerCase().match(/[a-z0-9_]+/g) || []).forEach((tok) => {
+      if (!emoteCanonical.has(tok)) return;
+      const name = emoteCanonical.get(tok);
+      emoteCounts[name] = (emoteCounts[name] || 0) + 1;
+    });
+    const topEmoteEntry = Object.entries(emoteCounts).sort((a, b) => b[1] - a[1])[0];
+    const topEmote = topEmoteEntry ? { name: topEmoteEntry[0], count: topEmoteEntry[1] } : null;
     const lineCounts = {};
-    rawLines.forEach((l) => { lineCounts[l] = (lineCounts[l] || 0) + 1; });
+    raw.texts.forEach((l) => { lineCounts[l] = (lineCounts[l] || 0) + 1; });
     const stripEnd = (s) => String(s || '').replace(/[.!?\s]+$/, '').trim();
     let example = '';
     for (const [l, c] of Object.entries(lineCounts).sort((a, b) => b[1] - a[1])) {
       if (c < 2) break; // only quote something chat actually repeated
       if (l.split(/\s+/).filter((w) => /[a-zA-Z]{3,}/.test(w)).length >= 3 && l.length <= 90) { example = stripEnd(l.length > 80 ? l.slice(0, 77) + '…' : l).replace(/"/g, "'"); break; }
     }
-    // the question chat keeps repeating: a line ending in '?' that appears at least twice
+    // the question chat keeps repeating: a line ending in '?' that appears at least twice,
+    // with at least one real word (3+ letters, same guard as the example quote) — a bare
+    // '?' or '??' typed by 2+ people is not a question (1.2.2 fix)
     const qCounts = {};
-    rawLines.forEach((l) => { if (/\?\s*$/.test(l)) qCounts[l] = (qCounts[l] || 0) + 1; });
-    const topQ = Object.entries(qCounts).filter(([, c]) => c >= 2).sort((a, b) => b[1] - a[1])[0];
+    raw.texts.forEach((l) => { if (/\?\s*$/.test(l) && l.split(/\s+/).some((w) => /[a-zA-Z]{3,}/.test(w))) qCounts[l] = (qCounts[l] || 0) + 1; });
+    const topQEntry = Object.entries(qCounts).filter(([, c]) => c >= 2).sort((a, b) => b[1] - a[1])[0];
+    const question = topQEntry ? { text: stripEnd(topQEntry[0]).replace(/"/g, "'"), count: topQEntry[1] } : null;
+    // mood change vs the previous window (in memory only): the AI gets
+    // one line of trend, never a stored history.
+    let moodChange = null;
+    if (sumPrevExtract) {
+      const prevTotal = (sumPrevExtract.moodCounts.hyped || 0) + (sumPrevExtract.moodCounts.frustrated || 0) + (sumPrevExtract.moodCounts.warm || 0);
+      const curTotal = (counts.hyped || 0) + (counts.frustrated || 0) + (counts.warm || 0);
+      if (sumPrevExtract.mood !== mood) moodChange = 'changed from ' + sumPrevExtract.mood + ' to ' + mood;
+      else if (prevTotal > 0 && curTotal >= prevTotal * 1.5) moodChange = 'even more ' + mood + ' than the last window';
+      else if (prevTotal > 0 && curTotal <= prevTotal * 0.67) moodChange = 'less ' + mood + ' than the last window';
+      else moodChange = 'steady';
+    }
+    return { messageCount: raw.texts.length, chatters: raw.users.length, ratePerMin: Math.max(1, Math.round(raw.texts.length / 2)), pace, mood, moodCounts: counts, moodChange, topics, topEmote, question, example };
+  }
+  function summaryLocal(ex) {
+    // (1.2.2) the simple local summary for no-key users, written from the
+    // same extraction as the AI one: mood, pace, top emote with its real
+    // count, topics, the question chat keeps repeating, and one real quoted
+    // message. Nothing is invented: every quote and every question is
+    // copied from the messages in this window.
     const s = [];
-    s.push('Chat is ' + mood + ' and moving ' + pace + '.');
-    s.push(topEmote && topEmote[1] >= 5 ? topEmote[0] + ' is the top emote, used ' + topEmote[1] + ' times.' : 'No single emote dominates the chat.');
-    s.push(topics.length ? 'The main topics are ' + (topics.length > 1 ? topics.slice(0, -1).join(', ') + ' and ' + topics[topics.length - 1] : topics[0]) + '.' : 'Most messages are emotes and short reactions.');
-    if (topQ) s.push('Chat keeps asking "' + stripEnd(topQ[0]).replace(/"/g, "'") + '" (×' + topQ[1] + ').');
-    else if (example) s.push('One message that sums it up: "' + example + '".');
+    s.push('Chat is ' + ex.mood + ' and moving ' + ex.pace + '.');
+    s.push(ex.topEmote && ex.topEmote.count >= 5 ? ex.topEmote.name + ' is the top emote, used ' + ex.topEmote.count + ' times.' : 'No single emote dominates the chat.');
+    s.push(ex.topics.length ? 'The main topics are ' + (ex.topics.length > 1 ? ex.topics.slice(0, -1).map((t) => t.word).join(', ') + ' and ' + ex.topics[ex.topics.length - 1].word : ex.topics[0].word) + '.' : 'Most messages are emotes and short reactions.');
+    if (ex.question) s.push('Chat keeps asking "' + ex.question.text + '" (×' + ex.question.count + ').');
+    else if (ex.example) s.push('One message that sums it up: "' + ex.example + '".');
     else s.push('No one question is being repeated.');
-    if (topQ && example) s.push('For example: "' + example + '".');
-    else s.push('Chat sent about ' + Math.max(1, Math.round(rawLines.length / 2)) + ' messages a minute.');
+    if (ex.question && ex.example) s.push('For example: "' + ex.example + '".');
+    else s.push('Chat sent about ' + ex.ratePerMin + ' messages a minute.');
     return { text: s.slice(0, 5).join(' '), kind: 'local' };
   }
-  function summaryRender(text, kind, at, note) {
+  function summaryStripUsernames(lines, users) {
+    // (1.2.2) usernames never reach Gemini: drop every whole-token
+    // occurrence of a sender seen in this window (3+ chars, so a short
+    // name cannot eat ordinary words). The messages stay readable; the
+    // names are gone.
+    const names = (users || []).map((u) => String(u || '').trim()).filter((u) => u.length >= 3);
+    if (!names.length) return lines.slice();
+    const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const re = new RegExp('(^|[^A-Za-z0-9_])(' + names.map(esc).join('|') + ')(?![A-Za-z0-9_])', 'gi');
+    return lines.map((l) => String(l || '').replace(re, '$1').replace(/\s+/g, ' ').trim()).filter(Boolean);
+  }
+  function summaryEmoteImage(name) {
+    // (1.2.2) the top emote's picture, from the emote maps the feed
+    // already uses (unified Twitch/7TV/BTTV/FFZ map, then Kick's). Null
+    // when the emote has no loaded image: the bar falls back to text.
+    if (!name) return null;
+    const hit = twitchEmoteMap.get(name) || kickEmoteMap.get(name);
+    if (hit && hit.url) return hit.url;
+    const low = String(name).toLowerCase();
+    for (const m of [twitchEmoteMap, kickEmoteMap]) {
+      for (const [k, v] of m) { if (String(k).toLowerCase() === low && v && v.url) return v.url; }
+    }
+    return null;
+  }
+  function summaryRenderText(text, question, emoteImg) {
+    // (1.2.2) the bar text as real DOM, not one text blob: the top emote
+    // is its picture, and the repeated question is bold. The AI is told to
+    // wrap the question in **...**; if it did not, the question is bolded
+    // here by matching the extraction's exact question text (a trailing '?'
+    // counts as part of it). Text is only ever added as text nodes, never
+    // as HTML, so a message can never inject markup into the bar.
+    if (!sumTextEl) return;
+    sumTextEl.textContent = '';
+    if (emoteImg) {
+      const img = document.createElement('img');
+      img.className = 'kvx-sum-emote'; img.src = emoteImg; img.alt = '';
+      img.setAttribute('aria-hidden', 'true');
+      sumTextEl.appendChild(img);
+    }
+    const q = String(question || '').trim();
+    const addText = (t, bold) => {
+      if (!t) return;
+      if (bold) { const b = document.createElement('strong'); b.textContent = t; sumTextEl.appendChild(b); }
+      else sumTextEl.appendChild(document.createTextNode(t));
+    };
+    let boldedQ = false;
+    for (const p of String(text || '').split(/(\*\*[^*]+\*\*)/g)) {
+      if (!p) continue;
+      if (p.length > 4 && p.startsWith('**') && p.endsWith('**')) {
+        const inner = p.slice(2, -2);
+        addText(inner, true);
+        if (q && inner.toLowerCase().indexOf(q.toLowerCase()) >= 0) boldedQ = true;
+        continue;
+      }
+      if (q && !boldedQ) {
+        const idx = p.toLowerCase().indexOf(q.toLowerCase());
+        if (idx >= 0) {
+          let end = idx + q.length;
+          if (p[end] === '?') end += 1; // the '?' belongs to the question
+          addText(p.slice(0, idx), false);
+          addText(p.slice(idx, end), true);
+          addText(p.slice(end), false);
+          boldedQ = true;
+          continue;
+        }
+      }
+      addText(p, false);
+    }
+  }
+  function summaryRender(text, kind, at, note, extra) {
     if (!sumEl || !sumTextEl || !sumMetaEl) return;
-    sumTextEl.textContent = text;
+    summaryRenderText(text, extra && extra.question, extra && extra.emoteImg);
     sumMetaEl.textContent = (kind === 'ai' ? 'AI summary' : 'Local summary') + (at ? ' · ' + diagAgo(at) : '') + (note ? ' · ' + note : '');
     sumEl.style.display = (S.summary && S.summary.enabled && !sumHidden && !feedDiagOpen) ? '' : 'none';
   }
@@ -3787,16 +4008,20 @@
       const saved = (o.kvxSummaryLast || {})[ch];
       if (saved && saved.text) {
         sumLastAt = saved.at || 0;
-        summaryRender(saved.text, saved.kind || 'local', saved.at, Date.now() - (saved.at || 0) > SUMMARY_STALE_MS ? 'last session' : '');
+        summaryRender(saved.text, saved.kind || 'local', saved.at, Date.now() - (saved.at || 0) > SUMMARY_STALE_MS ? 'last session' : '',
+          { question: saved.question || null, emoteImg: summaryEmoteImage(saved.topEmote || null) });
       }
     } catch (_) { /* no saved summary */ }
   }
-  async function summarySave(text, kind) {
+  async function summarySave(text, kind, extra) {
     try {
       const ch = mergedChannel(); if (!ch) return;
       const o = await api.storage.local.get('kvxSummaryLast');
       const all = o.kvxSummaryLast || {};
-      all[ch] = { text, kind, at: Date.now() };
+      // (1.2.2) the saved recap keeps the top emote and the repeated
+      // question too, so the offline bar still shows the image and the bold
+      // question. Old saved entries simply lack the fields.
+      all[ch] = { text, kind, at: Date.now(), topEmote: (extra && extra.topEmote) || null, question: (extra && extra.question) || null };
       const keys = Object.keys(all);
       if (keys.length > 5) keys.slice(0, keys.length - 5).forEach((k) => delete all[k]);
       await api.storage.local.set({ kvxSummaryLast: all });
@@ -3834,34 +4059,43 @@
     }
     sumBusy = true;
     sumLastLines = lines.slice(); // (1.12.37) kept for the expandable detail view
+    const raw = summaryRawWindow();
     const ctx = await summaryChannelContext(); // (1.2.0) stream context for the AI; never printed in the summary
+    const ex = summaryExtract(lines, raw, ctx);
     if (sumMetaEl) sumMetaEl.textContent = 'Updating…';
     const key = String((S.summary && S.summary.geminiKey) || '').trim();
-    let res = null;
-    if (key) {
-      try { res = await api.runtime.sendMessage({ type: 'kvxChatSummary', channel: mergedChannel(), messages: lines, model: String((S.summary && S.summary.model) || 'fast'), context: ctx }); } catch (_) { res = null; }
-    }
-    if (res && res.ok && res.text) {
+    const renderExtra = { question: ex.question && ex.question.text, emoteImg: summaryEmoteImage(ex.topEmote && ex.topEmote.name) };
+    const saveExtra = { topEmote: ex.topEmote && ex.topEmote.name, question: ex.question && ex.question.text };
+    if (!key) {
+      // (1.2.2) no key: the simple local summary, plus the friendly note
+      // the user picked word for word. No AI call is made at all.
+      const local = summaryLocal(ex);
       sumLastAt = Date.now();
-      summaryRender(res.text, 'ai', sumLastAt, '');
-      summarySave(res.text, 'ai');
+      sumPrevExtract = ex;
+      summaryRender(local.text, 'local', sumLastAt, 'This is the basic local summary. It\'s much simpler than the AI one — a free Gemini key unlocks the full version.', renderExtra);
+      summarySave(local.text, 'local', saveExtra);
     } else {
-      // no key, or the AI call failed: a local summary is better than nothing
-      const local = summaryLocal(lines, ctx);
-      sumLastAt = Date.now();
-      const note = !key ? 'add a Gemini key in Options for AI'
-        : !res ? 'AI unreachable (background did not answer)'
-        : res.error === 'bad-key' ? 'AI key rejected — check the key in Options'
-        : res.error === 'rate-limited' ? 'AI rate limit — trying again later'
-        : res.error === 'timeout' ? 'AI timed out'
-        : res.error === 'network' ? 'AI unreachable — network or adblock?'
-        : res.error === 'blocked' ? 'AI blocked the summary'
-        : res.error === 'empty' ? 'AI returned nothing'
-        : res.error === 'bad-response' ? 'AI gave a bad response'
-        : res.error && res.error.indexOf('http-') === 0 ? 'AI failed (' + res.error.toUpperCase() + ')'
-        : 'AI unavailable';
-      summaryRender(local.text, 'local', sumLastAt, note);
-      summarySave(local.text, 'local');
+      // (1.2.2) the sample is anonymised first: usernames never leave the
+      // tab. The background gets the counted facts plus the sample.
+      const sample = summaryStripUsernames(lines, raw.users);
+      let res = null;
+      try { res = await api.runtime.sendMessage({ type: 'kvxChatSummary', channel: mergedChannel(), extraction: ex, sample, model: String((S.summary && S.summary.model) || 'fast'), context: ctx }); } catch (_) { res = null; }
+      if (res && res.ok && res.text) {
+        sumLastAt = Date.now();
+        sumPrevExtract = ex;
+        summaryRender(res.text, 'ai', sumLastAt, '', renderExtra);
+        summarySave(res.text, 'ai', saveExtra);
+      } else if (res && res.error === 'bad-key') {
+        // the key they entered does not work: say so plainly. No local
+        // summary here, and the error is never saved over a good one.
+        sumLastAt = Date.now();
+        summaryRender('The Gemini API key was rejected — put a valid API key in Options.', 'ai', null, 'error');
+      } else {
+        // transient failure (timeout, network, rate limit, blocked, bad
+        // response, or the background not answering): try again later.
+        sumLastAt = Date.now();
+        summaryRender('The AI summary failed — try again later.', 'ai', null, 'error');
+      }
     }
     if (sumDetailOpen) summaryDetailRender(); // keep the expanded view in step with the new summary
     sumBusy = false;
@@ -3972,6 +4206,7 @@
     // changes, which cannot reflow anything (absolute pill).
     g.members.push(entry);
     entry.group = g;
+    if (g.users) { const u = (entry.kind === 'twitch' ? (entry.m && entry.m.user) : entry.user) || ''; if (u) g.users.add(u); }
     if (entry.m && entry.m.id) repeatByMsgId.set(entry.m.id, entry);
     g.count += 1;
     if (feedDiag) feedDiag.repeatCollapsed = (feedDiag.repeatCollapsed || 0) + 1;
@@ -3993,6 +4228,12 @@
   function repeatFormGroup(key, members) {
     const first = members[0];
     const g = { key, firstT: first.repeatAt, count: members.length, entry: first, members: members.slice(), closed: false };
+    // (1.2.2) the group's senders, for the summary's chatter count: the
+    // folded members leave the feed, and repeatCloseGroup clears the
+    // member list — but the senders stay on the group, so a closed storm
+    // still counts every person who sent it.
+    g.users = new Set();
+    members.forEach((e) => { const u = (e.kind === 'twitch' ? (e.m && e.m.user) : e.user) || ''; if (u) g.users.add(u); });
     members.forEach((e) => { e.group = g; if (e.m && e.m.id) repeatByMsgId.set(e.m.id, e); });
     // Every member after the first leaves the feed; the first member's
     // row becomes the group row (same node, same position, same time).
@@ -4189,7 +4430,7 @@
       const src = im.getAttribute('src') || (im.getAttribute('srcset') || '').split(',')[0].trim().split(/\s+/)[0] || ''; // (1.12.33) Kick's own emote images are srcset-only (no src): the knut report showed 27 emote elements but only 5 learned, so Kick emotes never resolved in Twitch rows
       if (!/cdn\.7tv\.app\/emote\/|files\.kick\.com\/emotes\//.test(src)) return;
       const name = im.getAttribute('data-emote-name') || im.getAttribute('alt') || '';
-      if (name && !kickEmoteMap.has(name)) kickEmoteMap.set(name, { name, url: src, src: /7tv/.test(src) ? '7tv' : 'kick' });
+      if (name && !kickEmoteMap.has(name)) { kickEmoteMap.set(name, { name, url: src, src: /7tv/.test(src) ? '7tv' : 'kick' }); emoteLookupInvalidate(); } // (1.2.2) a new Kick emote: the cached emote-name lookup must be rebuilt
     });
   }
   function replaceEmoteWords(container, map, counter) {
@@ -5004,6 +5245,21 @@
   // feed's own keydown listener never fires). This window handler only
   // fires while the pointer is over the feed or focus is inside it, and
   // never while typing in an input, textarea or the chat box.
+  // (1.2.2) Scroll-up pause, wheel safety net: the feed's own wheel
+  // listener only fires when the wheel target is inside the overlay, but
+  // on a real Kick page the pointer can be over the native list area (the
+  // overlay does not cover every pixel of the chat column, e.g. after a
+  // Kick layout change) — the feed still scrolls up under the pointer,
+  // nothing unpins, and the next messages pull it straight back to the
+  // bottom. Catch wheel-up over the whole chat column at the window
+  // (capture, passive): if the target is inside the chat column it is a
+  // chat scroll-up, not a page scroll. contains() walks the tree — no
+  // layout read, nothing per-message, and the listener is passive.
+  function feedWindowWheel(e) {
+    if (!e || e.deltaY >= 0 || !feedEl || !feedParent) return;
+    const t = e.target;
+    if (t && feedParent.contains(t)) feedUserUp();
+  }
   function feedKeyUp(e) {
     if (e.key !== 'PageUp' && e.key !== 'ArrowUp' && e.key !== 'Home') return;
     const t = e.target;
@@ -5015,6 +5271,7 @@
     if (feedIO) { try { feedIO.disconnect(); } catch (_) { /* ignore */ } feedIO = null; }
     feedPending = [];
     window.removeEventListener('pointerup', feedPointerUp, true);
+    window.removeEventListener('wheel', feedWindowWheel, true); // (1.2.2) the scroll-up safety net goes away with the feed
     window.removeEventListener('keydown', feedKeyUp);
     feedHover = false;
     if (feedEl) feedEl.remove();
@@ -5054,6 +5311,7 @@
     feedEl.append(feedStatusEl, feedEditEl, feedDiagEl, feedList);
     feedLastTop = 0; feedDragging = false; feedHover = false;
     feedEl.addEventListener('wheel', (e) => { if (e.deltaY < 0) feedUserUp(); }, { passive: true });
+    window.addEventListener('wheel', feedWindowWheel, { capture: true, passive: true }); // (1.2.2) wheel over the native list area unpins too — the feed's own listener never sees it
     feedEl.addEventListener('touchmove', () => { feedDragging = true; }, { passive: true });
     feedEl.addEventListener('touchend', () => { feedDragging = false; }, { passive: true });
     feedEl.addEventListener('pointerdown', (e) => { if (e.target === feedEl) feedDragging = true; }, { passive: true }); // scrollbar drag
@@ -5200,6 +5458,7 @@
       if (msg && msg.type === 'kvxMergedTwitchEmotes') {
         if (msg.channel === mergedChannel() && Array.isArray(msg.emotes)) {
           twitchEmoteMap = new Map(msg.emotes.filter((e) => e && e.name && e.url).map((e) => [e.name, e]));
+          emoteLookupInvalidate(); // (1.2.2) new Twitch/7TV/BTTV/FFZ emotes: the cached emote-name lookup must be rebuilt
           reunifyKickRows();
         }
         return undefined;

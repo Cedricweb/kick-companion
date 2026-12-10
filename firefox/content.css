@@ -195,6 +195,8 @@
 #kvx-feed .kvx-sum-head { display: flex; align-items: center; gap: 8px; margin-bottom: 3px; }
 #kvx-feed .kvx-sum-label { font-weight: 700; color: #adadb8; white-space: nowrap; }
 #kvx-feed .kvx-sum-text { display: block; }
+#kvx-feed .kvx-sum-text strong { font-weight: 700; color: #fff; } /* (1.2.2) the repeated question is bold in the bar */
+#kvx-feed .kvx-sum-emote { height: 1.4em; width: auto; vertical-align: -0.25em; margin-right: 4px; } /* (1.2.2) the top emote is its real picture (7TV/BTTV/FFZ/Kick), not the name as text */
 #kvx-feed .kvx-sum-meta { flex: 1 1 auto; min-width: 0; color: #8b8b93; font-size: 11px; }
 #kvx-feed .kvx-sum-detail { margin-top: 5px; padding-top: 5px; border-top: 1px solid #3a3a3d; max-height: 140px; overflow-y: auto; font-size: 11px; line-height: 1.5; } /* (1.12.37) expandable bar: the messages the summary was built from */
 #kvx-feed .kvx-sum-detail-head { color: #8b8b93; font-weight: 700; margin-bottom: 3px; }

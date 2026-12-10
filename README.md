@@ -10,7 +10,7 @@ on both Kick and Twitch, both chats show up together in one feed.
 
 - **Chrome:** [Chrome Web Store](https://chromewebstore.google.com/detail/kick-companion/faoedjbbfalfepcdpiljcgimkkhohfna)
 
-- **Firefox:** 
+- **Firefox:** awaiting review on Mozilla Add-ons — the listing isn't live yet.
 
 Works on Firefox desktop (140+), Firefox Android (142+), and Chrome (109+).
 It does not currently run on Edge, Opera or Brave.
@@ -23,20 +23,28 @@ It does not currently run on Edge, Opera or Brave.
   rows.
 - **Unified emotes.** 7TV, BTTV and FFZ emotes work across both chats, capped
   to a sane size — including Kick's own built-in emotes.
-- **Chat summary.** A pinned 4–5 sentence recap of the mood, topics and
+- **Chat summary.** A pinned 3–6 sentence recap of the mood, topics and
   repeated questions, refreshed every 2 minutes, on chat spikes, and on
   demand, with a Copy button. AI-powered with a free Gemini key, or local
-  with no setup. It still shows the last session's recap while the stream
-  is offline.
+  with no setup. It picks out real topics, shows the top emote as an
+  actual emote, bolds the question chat keeps repeating, and reads the
+  mood better — and each summary reads a bit differently. It still shows
+  the last session's recap while the stream is offline.
 - **Tap-to-translate.** Tap any message to translate it to English, tap
   again for the original. Only the messages you tap are sent.
 - **Compact chat and scroll-up pause.** Compact mode shrinks the feed for
   fast chat; scrolling up pauses the feed and the pill takes you back to
   the latest messages.
+- **Built for fast chat.** The feed is made to keep working when chat is
+  really fast — if something goes wrong, it recovers on its own instead
+  of going blank.
 - **First-time chatter highlights** on Twitch, plus moderation and event
   rows for timeouts, bans, deletions, subs, gifts and raids.
 - **Emote combos.** When 10 people send the same emote in 2 seconds, a combo
   badge pops up — and when it ends, the result stays in the feed as one row.
+- **Repeated messages fold into one row.** When lots of people paste the
+  same emote or copypasta, it shows once with a count (like KEKW × 400)
+  instead of hundreds of rows. On by default — turn it off in Settings.
 - **A cleaner player** with stall recovery, catch-up, clutter hiding and
   font scaling.
 - **Built-in diagnostics** (the ⓘ button in the feed), so you can see
