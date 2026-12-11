@@ -4201,6 +4201,21 @@
     else s.push('Chat sent about ' + ex.ratePerMin + ' messages a minute.');
     return { text: s.slice(0, 5).join(' '), kind: 'local' };
   }
+  function summaryAiFailureNote(error) {
+    const retained = 'Showing a local summary; your last saved recap is unchanged.';
+    switch (error) {
+      case 'rate-limited': return 'Gemini rate limit reached. ' + retained;
+      case 'network': return 'Could not reach Gemini. Check your connection or content blocker. ' + retained;
+      case 'timeout': return 'Gemini timed out. ' + retained;
+      case 'blocked': return 'Gemini could not provide a response. ' + retained;
+      case 'bad-response':
+      case 'empty': return 'Gemini returned no usable response. ' + retained;
+      default: {
+        const status = String(error || '').match(/^http-(\d+)$/);
+        return (status ? 'Gemini request failed with HTTP ' + status[1] + '. ' : 'Gemini is unavailable. ') + retained;
+      }
+    }
+  }
   function summaryStripUsernames(lines, users) {
     // (1.2.2) usernames never reach Gemini: drop every whole-token
     // occurrence of a sender seen in this window (3+ chars, so a short
@@ -4413,10 +4428,12 @@
         sumLastAt = Date.now();
         summaryRender('The Gemini API key was rejected — put a valid API key in Options.', 'ai', null, 'error');
       } else {
-        // transient failure (timeout, network, rate limit, blocked, bad
-        // response, or the background not answering): try again later.
+        // Keep a useful summary visible, but do not replace the last
+        // successful recap in storage with this transient fallback.
+        const local = summaryLocal(ex);
         sumLastAt = Date.now();
-        summaryRender('The AI summary failed — try again later.', 'ai', null, 'error');
+        sumPrevExtract = ex;
+        summaryRender(local.text, 'local', sumLastAt, summaryAiFailureNote(res && res.error), renderExtra);
       }
     }
     if (sumDetailOpen) summaryDetailRender(); // keep the expanded view in step with the new summary

@@ -26,9 +26,11 @@ It does not currently run on Edge, Opera or Brave.
 - **Chat summary.** A pinned 3–6 sentence recap of the mood, topics and
   repeated questions, refreshed every 2 minutes, on chat spikes, and on
   demand, with a Copy button. AI-powered with a free Gemini key, or local
-  with no setup. It picks out real topics, shows the top emote as an
-  actual emote, bolds the question chat keeps repeating, and reads the
-  mood better — and each summary reads a bit differently. It still shows
+  with no setup. If Gemini is temporarily unavailable, it shows a local
+  summary without replacing the last saved recap. It picks out real topics,
+  shows the top emote as an actual emote, bolds the question chat keeps
+  repeating, and reads the mood better — and each summary reads a bit
+  differently. It still shows
   the last session's recap while the stream is offline.
 - **Tap-to-translate.** Tap any message to translate it to English, tap
   again for the original. Only the messages you tap are sent.
