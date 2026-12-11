@@ -243,7 +243,7 @@
     const pad = (n) => String(n).padStart(2, '0');
     a.download = 'kick-companion-settings-' + version + '-' + d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + '.json';
     a.click();
-    URL.revokeObjectURL(a.href);
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
   });
 
   const file = document.getElementById('file');
@@ -384,7 +384,7 @@
     a.href = URL.createObjectURL(blob);
     a.download = 'kick-companion-report.txt';
     a.click();
-    URL.revokeObjectURL(a.href);
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
   });
 
   document.getElementById('structCapture').addEventListener('click', async () => {
