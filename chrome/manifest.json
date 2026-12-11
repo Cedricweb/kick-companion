@@ -1,40 +1,11 @@
 {
   "manifest_version": 3,
   "name": "Kick Companion",
-  "version": "1.2.3",
-  "description": "Kick and Twitch chat in one feed — unified 7TV, BTTV and FFZ emotes, live AI summaries, tap-to-translate. Free.",
-  "minimum_chrome_version": "109",
+  "version": "1.2.4",
+  "description": "Kick and Twitch chat together, with 7TV, BTTV and FFZ emotes, AI summaries, translation and player tools.",
   "icons": {
-    "16": "icon-16.png",
     "48": "icon-48.png",
-    "128": "icon-128.png"
-  },
-  "permissions": [
-    "storage"
-  ],
-  "host_permissions": [
-    "*://kick.com/*",
-    "*://*.kick.com/*",
-    "https://7tv.io/*",
-    "https://gql.twitch.tv/*",
-    "https://cdn.7tv.app/*",
-    "https://api.betterttv.net/*",
-    "https://cdn.betterttv.net/*",
-    "https://api.frankerfacez.com/*",
-    "https://cdn.frankerfacez.com/*",
-    "https://generativelanguage.googleapis.com/*",
-    "https://api.mymemory.translated.net/*"
-  ],
-  "background": {
-    "service_worker": "background.js"
-  },
-  "action": {
-    "default_title": "Kick Companion settings",
-    "default_icon": {
-      "16": "icon-16.png",
-      "48": "icon-48.png",
-      "128": "icon-128.png"
-    }
+    "96": "icon-96.png"
   },
   "content_scripts": [
     {
@@ -44,7 +15,6 @@
       ],
       "js": [
         "defaults.js",
-        "twitch-merged.js",
         "content.js"
       ],
       "css": [
@@ -53,5 +23,36 @@
       "run_at": "document_idle"
     }
   ],
-  "options_page": "options.html"
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  },
+  "minimum_chrome_version": "122",
+  "permissions": [
+    "storage"
+  ],
+  "host_permissions": [
+    "*://kick.com/*",
+    "*://*.kick.com/*",
+    "https://7tv.io/*",
+    "https://gql.twitch.tv/*",
+    "https://irc-ws.chat.twitch.tv/*",
+    "https://cdn.7tv.app/*",
+    "https://api.betterttv.net/*",
+    "https://cdn.betterttv.net/*",
+    "https://api.frankerfacez.com/*",
+    "https://cdn.frankerfacez.com/*",
+    "https://generativelanguage.googleapis.com/*",
+    "https://api.mymemory.translated.net/*"
+  ],
+  "background": {
+    "service_worker": "service-worker.js"
+  },
+  "action": {
+    "default_title": "Kick Companion settings",
+    "default_icon": {
+      "48": "icon-48.png",
+      "96": "icon-96.png"
+    }
+  }
 }

@@ -44,6 +44,11 @@
   let prevCounts = new Map();    // the same, one pass earlier
   let freshQueue = new Map();    // fingerprint -> new occurrences found by the latest pass (consumed by processEntry)
   const rowMem = new WeakMap();  // row element -> { idx, fp, user, text, deleted }
+  // livePass still reconciles the complete rendered multiset (so virtualized
+  // removals and duplicate fingerprints remain correct), but reuses extracted
+  // message content for untouched DOM rows. Mutation records invalidate only
+  // the affected row; data-index-only shifts do not require re-extracting text.
+  const liveRowCache = new WeakMap();
 
   // Live chat activity (for chatters/min) and the mentions list.
   const activity = [];
@@ -885,11 +890,24 @@
     return vids.reduce((a, b) => (score(b) > score(a) ? b : a));
   }
 
-  // Kick's live player reports a finite duration, so trust the page type as well.
+  // Kick may expose a live HLS player with a huge finite duration (for
+  // example, 2^53-ish milliseconds converted to seconds) rather than Infinity.
+  // VOD/clip routes always win; on a channel route, trust explicit live stream
+  // metadata first, then recognize the duration sentinel when a real player
+  // has initialized. Ordinary finite VOD durations still require live evidence.
   function isLive(v) {
+    if (!v) return false;
     if (/\/(videos|clips)\//.test(location.pathname) || /^\/(video|clips?)\//.test(location.pathname)) return false;
-    if (!Number.isFinite(v.duration)) return true;
-    return pageKind() === 'channel' && !!v.buffered.length;
+    if (v.duration === Infinity) return true;
+    if (pageKind() !== 'channel') return false;
+    if (channelInfo && channelInfo.live === true) return true;
+    if (!Number.isFinite(v.duration)) return false;
+    const duration = Number(v.duration);
+    const initialized = (v.videoWidth > 0 && v.videoHeight > 0) || v.readyState > 0 || !!v.currentSrc;
+    // Kick's known live sentinel is orders of magnitude beyond any plausible
+    // VOD. Keep the threshold conservative so long recordings remain VODs.
+    if (duration >= 86400 * 365 && initialized && !v.ended) return true;
+    return !!(v.buffered && v.buffered.length);
   }
 
   function playerTick() {
@@ -1442,7 +1460,7 @@
         const rr = (el) => { const r = el.getBoundingClientRect(); return Math.round(r.left) + ',' + Math.round(r.top) + ' ' + Math.round(r.width) + 'x' + Math.round(r.height); };
         const hcs = getComputedStyle(ui.host), acs = getComputedStyle(anchor), wcs = getComputedStyle(ui.wrap);
         ui.lastGapInfo = {
-          build: '1.2.2', fab: fabEl ? rr(fabEl) : '-', shadowWrap: inWrapEl ? rr(inWrapEl) : '-', want, anchorRight: Math.round(right), hostLeftNatural: Math.round(naturalLeft), appliedMargin: wantMargin,
+          build: (() => { try { return api.runtime.getManifest().version; } catch (e) { return '?'; } })(), fab: fabEl ? rr(fabEl) : '-', shadowWrap: inWrapEl ? rr(inWrapEl) : '-', want, anchorRight: Math.round(right), hostLeftNatural: Math.round(naturalLeft), appliedMargin: wantMargin,
           anchor: anchor.tagName.toLowerCase() + ' ' + rr(anchor) + ' mr=' + acs.marginRight + ' ml=' + acs.marginLeft + ' tf=' + acs.transform + ' flex=' + acs.flex,
           host: rr(ui.host) + ' ml=' + hcs.marginLeft + ' tf=' + hcs.transform + ' translate=' + hcs.translate + ' pos=' + hcs.position,
           wrap: rr(ui.wrap) + ' gap=' + wcs.gap + ' dir=' + wcs.flexDirection + ' tf=' + wcs.transform,
@@ -2371,7 +2389,7 @@
     tb = { host, root, bar: root.getElementById('bar') };
 
     root.getElementById('snap').addEventListener('click', screenshot);
-    root.getElementById('live').addEventListener('click', goLive);
+    root.getElementById('live').addEventListener('click', () => { feedResume(); goLive(); });
   }
 
 
@@ -2424,7 +2442,7 @@
     const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
     if ('sli/'.includes(k) && k.length === 1) { bump('key:' + k); crumb('hotkey ' + k); }
     if (k === 's' && mainVideo()) screenshot();
-    else if (k === 'l' && mainVideo()) goLive();
+    else if (k === 'l' && (feedPaused || mainVideo())) { if (feedPaused) feedResume(); if (mainVideo()) goLive(); } // (1.2.4) L also resumes a paused combined feed
     else if (k === 'i') {
       S.ui.showStats = !S.ui.showStats;
       saveSettings();
@@ -2616,6 +2634,7 @@
       volume: +v.volume.toFixed(2),
       duration: Number.isFinite(v.duration) ? Math.round(v.duration) + 's' : 'Infinity',
       live: isLive(v),
+      durationKind: v.duration === Infinity ? 'infinite-live' : (Number.isNaN(v.duration) ? 'unavailable' : (v.duration >= 86400 * 365 ? 'large-finite-sentinel' : 'finite')),
       ahead: ahead(v),
       rect: rectOf(v),
       source: (v.currentSrc || '').split(':')[0] || 'none'
@@ -2710,7 +2729,9 @@
         if (e7.length) warn('Twitch 7TV: ' + e7.join('; '));
         else if ((d.sevenTvErrors || []).length) ok('Twitch 7TV: global set loaded (' + d.sevenTvGlobalEmotes + '); this streamer has no channel set');
         else if (d.sevenTvConnected === false && d.stage !== 'lookup') warn('Twitch 7TV: no emote set loaded');
-        if ((d.extraErrors || []).length) warn('Twitch BTTV/FFZ: ' + d.extraErrors.join('; '));
+        const ffzOnlyFail = (d.extraErrors || []).length && d.extraErrors.every((x) => /^ffz/i.test(x)) && (d.bttvGlobalEmotes || 0) > 0;
+        if (ffzOnlyFail) ok('Twitch BTTV: ' + d.bttvGlobalEmotes + ' global + ' + d.bttvChannelEmotes + ' channel; FFZ unavailable (' + d.extraErrors.join('; ') + ') — only FFZ-only emote names are missing');
+        else if ((d.extraErrors || []).length) warn('Twitch BTTV/FFZ: ' + d.extraErrors.join('; '));
         else if (d.bttvGlobalEmotes !== undefined) ok('Twitch BTTV: ' + d.bttvGlobalEmotes + ' global + ' + d.bttvChannelEmotes + ' channel; FFZ: ' + d.ffzGlobalEmotes + ' global + ' + d.ffzChannelEmotes + ' channel');
         if (d.emoteMap) ok('Twitch emote map: ' + d.emoteMap.sent + ' of ' + d.emoteMap.available + ' names sent' + (d.emoteMap.capped ? ' (CAPPED at ' + d.emoteMap.cap + ' — some channel emotes will not render in Kick rows)' : ''));
         if (d.irc) ok('Twitch IRC: ' + d.irc.lines + ' lines (' + d.irc.privmsg + ' chat, ' + d.irc.usernotice + ' notices, ' + d.irc.clearchat + ' clearchat, ' + d.irc.clearmsg + ' clearmsg, ' + d.irc.roomstate + ' roomstate) · ' + d.irc.reconnects + ' reconnect(s) · last message ' + (d.irc.lastAt ? Math.round((Date.now() - d.irc.lastAt) / 1000) + 's ago (' + d.irc.lastCommand + ')' : 'never'));
@@ -2723,7 +2744,8 @@
       mutationBatches: perf.batches,
       mutationsTotal: perf.muts,
       avgMsPerBatch: +(perf.batches ? perf.batchTotal / perf.batches : 0).toFixed(3),
-      maxMsPerBatch: +perf.batchMax.toFixed(1)
+      maxMsPerBatch: +perf.batchMax.toFixed(1),
+      mutationProfile: feedDiag && feedDiag.mutationProfile ? JSON.parse(JSON.stringify(feedDiag.mutationProfile)) : null
     };
     out.settingsChangedFromDefaults = settingsDiff();
     out.trail = trail.slice();
@@ -2832,6 +2854,36 @@
 
   /* ---------- live message detection (content based) ---------- */
 
+  function liveRowData(el, dirty) {
+    let x = !dirty ? liveRowCache.get(el) : null;
+    if (!x) {
+      x = extract(el);
+      liveRowCache.set(el, x);
+      bump('live:extract');
+    } else bump('live:cache-hit');
+    return x;
+  }
+
+  function liveDirtyRows(muts, root) {
+    const dirty = new WeakSet();
+    if (!muts) return dirty;
+    muts.forEach((m) => {
+      // data-index changes only affect ordering, not the extracted message.
+      if (m.type === 'attributes') return;
+      const target = m.target && (m.target.nodeType === 1 ? m.target : m.target.parentElement);
+      if (target && target !== root && root.contains(target)) {
+        const row = target.matches && target.matches(MSG_SEL) ? target : target.closest && target.closest(MSG_SEL);
+        if (row && root.contains(row)) dirty.add(outermost(row));
+      }
+      if (m.addedNodes) Array.from(m.addedNodes).forEach((node) => {
+        if (!node || node.nodeType !== 1) return;
+        if (node.matches && node.matches(MSG_SEL)) dirty.add(outermost(node));
+        if (node.querySelectorAll) node.querySelectorAll(MSG_SEL).forEach((row) => dirty.add(outermost(row)));
+      });
+    });
+    return dirty;
+  }
+
   // Compare the multiset of rendered message fingerprints with the previous pass. A fingerprint that
   // appears more often than before is a new message; shifting indices, recycled rows and scrolling
   // out of the rendered window do not create new fingerprints.
@@ -2842,6 +2894,7 @@
     const counts = new Map();
     const done = new Set();
     const order = [];
+    const dirtyRows = liveDirtyRows(muts, root);
     let maxRendered = -1;
     root.querySelectorAll(MSG_SEL).forEach((r) => {
       const el = outermost(r);
@@ -2849,7 +2902,7 @@
       done.add(el);
       const idx = Number(el.getAttribute('data-index'));
       if (Number.isFinite(idx) && idx > maxRendered) maxRendered = idx;
-      const x = extract(el);
+      const x = liveRowData(el, dirtyRows.has(el));
       if (!x.text || x.delLabel) return;
       counts.set(x.fp, (counts.get(x.fp) || 0) + 1);
       order.push({ idx: Number.isFinite(idx) ? idx : 0, fp: x.fp, user: x.user, text: x.text, links: x.links });
@@ -2980,28 +3033,117 @@
     return t.replace(/\s+/g, ' ').slice(0, 160);
   }
 
-  // The same moderation event is never reported twice: deletions by author+text for 10 minutes,
-  // everything else by its full description for 90 seconds.
+  // The same moderation event is never reported twice: deletes prefer the
+  // mirrored entry / native row identity; anonymous fallback deletes use a
+  // short dedupe window so repeated identical messages are not conflated.
+  // Other moderation events use their full description for 90 seconds.
   const modSentAt = new Map();
   function modKey(ev) {
     const who = (ev.target || ev.deletedUser || '').toLowerCase();
     if (ev.action === 'delete') {
       const t = (ev.deletedText || '').toLowerCase().replace(/\s+/g, ' ').trim();
-      return 'delete|' + who + '|' + (t || (ev.notice || '').toLowerCase());
+      // Same author + same text is not a unique message: people can send
+      // identical copies repeatedly. Prefer the actual mirrored entry or
+      // Kick row fingerprint/index; only use a short fallback window when
+      // the native message identity is unavailable.
+      const mapped = ev.el ? feedSrc.get(ev.el) : null;
+      const mem = ev.el ? rowMem.get(ev.el) : null;
+      const identity = mapped && mapped.seq ? 'entry:' + mapped.seq : mem && mem.fp ? 'row:' + (mem.idx == null ? '?' : mem.idx) + ':' + mem.fp : '';
+      return 'delete|' + who + '|' + (identity || ((t || (ev.notice || '').toLowerCase()) + '|fallback:' + Math.floor(Date.now() / 5000)));
     }
     return [ev.action, who, (ev.moderator || '').toLowerCase(), ev.duration || '', ev.mode || '', ev.state || '',
       ev.action === 'other' ? (ev.notice || '').toLowerCase() : ''].join('|');
   }
+  function moderationDedupeTtl(ev) {
+    const hasIdentity = ev.action === 'delete' && ev.el && (feedSrc.get(ev.el) || (rowMem.get(ev.el) && rowMem.get(ev.el).fp));
+    return ev.action === 'delete' ? (hasIdentity ? 600000 : 5000) : 90000;
+  }
+  function moderationDuplicate(ev, nowT) {
+    const key = modKey(ev);
+    const ttl = moderationDedupeTtl(ev);
+    const last = modSentAt.get(key) || 0;
+    if (nowT - last < ttl) return { duplicate: true, key, ttl };
+    modSentAt.set(key, nowT);
+    if (modSentAt.size > 300) modSentAt.delete(modSentAt.keys().next().value);
+    return { duplicate: false, key, ttl };
+  }
+  function modNormText(value) {
+    return String(value || '').normalize('NFC').replace(/[\u200B-\u200D\uFEFF]/g, '')
+      .replace(/\s+/g, ' ').trim().toLowerCase();
+  }
+  function applyKickDeleteToFeed(ev) {
+    if (!ev || ev.action !== 'delete') return null;
+    const text = modNormText(ev.deletedText);
+    const who = String(ev.target || ev.deletedUser || '').trim().toLowerCase();
+    const row = ev.el || null;
+    const rowData = row ? rowMem.get(row) : null;
+    let hit = row ? feedSrc.get(row) : null;
+    let method = hit ? 'native-row' : '';
+    const valid = (e) => e && e.kind === 'kick' && e.live !== false &&
+      (!e.dead || (e.group && !e.group.disposed && !e.groupDeleted && (e.group.closed || e.group.members.includes(e)))) &&
+      (!who || String(e.user || '').toLowerCase() === who) &&
+      (!text || modNormText(e.text || '') === text);
+    if (!valid(hit)) { hit = null; method = ''; }
+
+    // A native row can be re-created by Kick between the notice and the
+    // MutationObserver pass. Its row fingerprint is stronger than text-only
+    // matching, but is accepted only when it resolves to one candidate.
+    const candidates = [];
+    const add = (e) => { if (valid(e) && !candidates.includes(e)) candidates.push(e); };
+    if (!hit && rowData && rowData.fp) {
+      feedEntries.forEach((e) => { if (e && e.kind === 'kick' && e.fp === rowData.fp) add(e); });
+      repeatGroups.forEach((g) => (g.members || []).forEach((e) => { if (e && e.fp === rowData.fp) add(e); }));
+      if (candidates.length === 1) { hit = candidates[0]; method = 'row-fingerprint'; }
+    }
+
+    // Final fallback: author + normalized message body. Search open folded
+    // members as well as visible representatives. Never guess between copies.
+    if (!hit && who && text) {
+      if (!candidates.length) {
+        feedEntries.forEach(add);
+        repeatGroups.forEach((g) => (g.members || []).forEach(add));
+      }
+      if (candidates.length === 1) { hit = candidates[0]; method = 'author-text'; }
+      else if (candidates.length > 1 && feedDiag) feedDiag.modDeleteAmbiguous += 1;
+    }
+
+    if (!hit) {
+      if (feedDiag) {
+        feedDiag.modDeleteUnmatched += 1;
+        if (!row) feedDiag.modDeleteNoNativeRow += 1;
+        if (!rowData || !rowData.fp) feedDiag.modDeleteNoFingerprint += 1;
+        if (!text) feedDiag.modDeleteNoText += 1;
+        if (!who) feedDiag.modDeleteNoUser += 1;
+      }
+      return null;
+    }
+    if (feedDiag) {
+      feedDiag.modDeleteMatched += 1;
+      const k = 'modDeleteMatch' + (method === 'native-row' ? 'NativeRow' : method === 'row-fingerprint' ? 'Fingerprint' : 'AuthorText');
+      feedDiag[k] = (feedDiag[k] || 0) + 1;
+    }
+    if (hit.group && !hit.group.disposed && !hit.groupDeleted && (hit.group.closed || hit.group.members.includes(hit))) {
+      repeatDeleteMember(hit.group, hit);
+      if (feedDiag) feedDiag.modDeleteGroupMember += 1;
+    } else if (!hit.group && !hit.dead) {
+      feedDropMod(hit);
+      if (feedDiag) feedDiag.modDeleteRow += 1;
+    }
+    if (row) feedSrc.delete(row);
+    return hit;
+  }
+
   function reportMod(ev) {
-    const mk = modKey(ev);
+    bump('mod:received');
     const nowT = Date.now();
-    const ttl = ev.action === 'delete' && ev.deletedText ? 600000 : 90000;
-    if (nowT - (modSentAt.get(mk) || 0) < ttl) {
+    const dedupe = moderationDuplicate(ev, nowT);
+    if (dedupe.duplicate) {
       bump('mod:duplicate-skipped');
+      bump('mod:duplicate:' + (ev.action || 'unknown'));
       return;
     }
-    modSentAt.set(mk, nowT);
-    if (modSentAt.size > 300) modSentAt.delete(modSentAt.keys().next().value);
+    bump('mod:accepted');
+    bump('mod:dedupe-window:' + (ev.action === 'delete' ? (dedupe.ttl > 5000 ? 'identified-10m' : 'anonymous-5s') : 'other-90s'));
     bump('mod:' + ev.action + ':' + ev.how);
     log('info', 'Moderation event detected', {
       how: ev.how, action: ev.action, source: ev.source || '-', duration: ev.duration || '-', mode: ev.mode || '-',
@@ -3020,23 +3162,16 @@
       // more — the group row shows the same text, so fall back to that.
       let html = '';
       if (ev.action === 'delete') {
+        const exact = ev.el ? feedSrc.get(ev.el) : null;
         const who = String(ev.target || ev.deletedUser || '').toLowerCase();
-        const txt = ev.deletedText || '';
-        const hit = feedEntries.find((e) => e.kind === 'kick' && !e.group && String(e.user).toLowerCase() === who && e.text === txt) ||
-          feedEntries.find((e) => e.kind === 'kick' && e.group && e.text === txt && e.group.users && Array.from(e.group.users).some((u) => String(u).toLowerCase() === who));
+        const txt = feedNorm(ev.deletedText || '').toLowerCase();
+        const candidates = feedEntries.filter((e) => e.kind === 'kick' && !e.dead && String(e.user || '').toLowerCase() === who && (!txt || feedNorm(e.text || '').toLowerCase() === txt));
+        const hit = exact || (candidates.length === 1 ? candidates[0] : null);
         if (hit) html = modLogBodyHtml(hit);
       }
       modLogAdd({ platform: 'kick', action: ev.action, user: ev.target || ev.deletedUser || '', duration: ev.duration || '', reason: '', text: ev.action === 'delete' ? (ev.deletedText || '') : '', html, source: ev.source || 'unknown' });
     }
-    if (ev.action === 'delete' && ev.how === 'removed') {
-      // A row that vanished from Kick's native list has no live row left
-      // for mirrorKick to drop, so remove its feed entry here. Grouped
-      // messages are left alone: their group shrinks only through the
-      // live-row path, which a vanished row never takes.
-      const who = ev.target || ev.deletedUser || '';
-      const hit = feedEntries.find((e) => e.kind === 'kick' && !e.group && e.user === who && e.text === (ev.deletedText || ''));
-      if (hit && !hit.dead) feedDropMod(hit);
-    }
+    if (ev.action === 'delete' && modLogOn()) applyKickDeleteToFeed(ev);
   }
 
   function systemModNotice(el, text) {
@@ -3135,9 +3270,10 @@
       if (v.claimed || now - v.t < 1700 || !v.user || !v.text) continue;
       v.claimed = true;
       const still = knownCounts.get(v.fp) || 0;
-      if (still >= v.before) continue; // the same text was sent again; cannot tell, stay quiet
+      if (still >= v.before) { bump('mod:removed-ignored:duplicate-still-visible'); if (feedDiag) feedDiag.modVanishedStillVisible += 1; continue; } // the same text was sent again; cannot tell, stay quiet
       // Kick marks deletions in place with a label; a row that just vanishes is only trusted for messages with a link.
-      if (!(v.links && v.links.length)) { bump('mod:removed-ignored'); continue; }
+      // Text-only disappearance is common during virtualization/recycling, so do not turn it into a moderation event.
+      if (!(v.links && v.links.length)) { bump('mod:removed-ignored:no-links'); if (feedDiag) feedDiag.modVanishedNoLinks += 1; continue; }
       removedLog = removedLog.filter((t) => now - t < 600000);
       if (removedLog.length >= 3) {
         removedOffUntil = now + 1800000;
@@ -3155,8 +3291,15 @@
   }
 
   function onMutations(muts) {
+    const profile = feedDiag && feedDiag.mutationProfile;
+    const phases = {};
+    let phaseAt = performance.now();
     tagFallbackRows(false);
+    phases.tagFallbackRows = performance.now() - phaseAt;
+    phaseAt = performance.now();
     livePass(muts);
+    phases.livePass = performance.now() - phaseAt;
+    phaseAt = performance.now();
     for (const m of muts) {
       if (m.type === 'attributes' && m.target instanceof Element) {
         const row = m.target.matches(MSG_SEL) ? m.target : m.target.closest(MSG_SEL);
@@ -3187,7 +3330,20 @@
         }
       }
     }
+    phases.mutationWalk = performance.now() - phaseAt;
+    phaseAt = performance.now();
     scheduleClutter();
+    phases.scheduleClutter = performance.now() - phaseAt;
+    if (profile) {
+      profile.batches += 1;
+      const total = Object.values(phases).reduce((a, b) => a + b, 0);
+      Object.keys(phases).forEach((k) => { profile.max[k] = Math.max(profile.max[k] || 0, phases[k]); });
+      const types = { childList: 0, attributes: 0, characterData: 0 };
+      muts.forEach((m) => { if (types[m.type] !== undefined) types[m.type] += 1; });
+      const sample = { totalMs: +total.toFixed(2), records: muts.length, types, phases: Object.fromEntries(Object.entries(phases).map(([k, v]) => [k, +v.toFixed(2)])), at: Date.now() };
+      profile.last = sample;
+      if (!profile.worst || sample.totalMs > profile.worst.totalMs) profile.worst = sample;
+    }
   }
 
 
@@ -3223,6 +3379,7 @@
      Twitch rows carry a Twitch logo and a data-kvx-platform attribute; Kick rows in the combined feed carry the same small Kick logo
      (green K, same size and spot as the Twitch logo) and data-kvx-platform="kick", so you can tell at a glance which chat a message came from.
      No text label, no edge or tint on either. */
+  const FEED_PAUSE_BUFFER = 5000; // (1.2.4) while paused: newest rows held in memory, not shown; the oldest of them go first past this
   const FEED_MAX = 500;           // newest rows kept in the shared feed (older ones are removed from the page)
   // (1.2.1) Collapse repeated messages: in fast chat the same emote or
   // copypasta from hundreds of people drowns the feed, so identical live
@@ -3253,9 +3410,9 @@
   let sumLastAt = 0, sumBusy = false, sumLastLines = []; // last summary time; a summary is already being written
   let sumPrevExtract = null; // (1.2.2) the previous window's extraction, in memory only: the AI is told how the mood changed since the last summary. Never stored — the saved-summary rule (last summary per channel only) stands.
   let sumRateBaseline = 0, sumLastSpikeAt = 0; // (1.2.0) rolling chat-speed baseline for spike detection
-  let feedPending = [], feedIO = null;   // rows waiting to be attached in the next frame; observer that pauses animated emotes outside the view
+  let feedPending = [], feedIO = null, feedTwitchIds = new Map();   // rows waiting to be attached in the next frame; observer that pauses animated emotes outside the view
   let feedEntries = [];            // sorted by t (true message time): { t, arrival, kind:'kick'|'twitch'|'twitch-sys'|'combo', node, fp, src, m, seq }
-  let feedSeeding = false, feedSeq = 0, feedDragging = false, feedHover = false, feedLastTop = 0, feedPinned = true, feedUnread = 0, feedFlushQueued = false, feedStart = 0, feedFontAt = 0;
+  let feedSeeding = false, feedSeq = 0, feedDragging = false, feedHover = false, feedLastTop = 0, feedPinned = true, feedPaused = false, feedUnread = 0, feedFlushQueued = false, feedStart = 0, feedFontAt = 0;
   // (1.12.23) True-time ordering: Twitch latency (arrival - tmi-sent-ts), smoothed, for the status line. Kick has no server time.
   let twitchLag = { ema: 0, n: 0, last: 0, max: 0 };
   // (1.12.25) Combined-chat diagnostics: live counters for the in-feed panel
@@ -3265,8 +3422,9 @@
   // Counts are per feed mount (reset when the Twitch channel changes or the
   // panel stops); "last ago" times tell idle chat apart from a stuck feed.
   let feedDiag = null;
+  let blankRecoveryPending = null;
   function diagReset() {
-    feedDiag = { startedAt: Date.now(), kickLive: 0, kickLastAt: 0, twitchLive: 0, twitchLastAt: 0, twitchHidden: {}, twitchFirst1: 0, twitchFirst0: 0, twitchFirstMissing: 0, twitchFirstHl: 0, twitchSys: {}, twitchEvents: {}, twitchDeletedMarked: 0, lateInserts: 0, futureClamped: 0, uniKickInTwitch: 0, uniTwitchInKick: 0, uniEmoteFallback: 0, feedDropped: 0, feedTrimmed: 0, comboRows: 0, blankRecovered: 0, blankLastAt: 0, blankKind: '', blankMaxH: 0, blankPinned: false, blankCollapsedCount: 0, blankLastCollapsedAt: 0, blankLastEscalationAt: 0, blankClampCount: 0, blankRealRecovered: 0, blankRealKind: '', blankRealLastAt: 0, blankRealMaxH: 0, blankRealPinned: false, blankFontRejected: 0, blankFontLastBad: '', blankFontReset: 0, repeatGroupsFormed: 0, repeatCollapsed: 0, modRemoved: 0 };
+    feedDiag = { startedAt: Date.now(), kickLive: 0, kickLastAt: 0, twitchLive: 0, twitchLastAt: 0, twitchHidden: {}, twitchFirst1: 0, twitchFirst0: 0, twitchFirstMissing: 0, twitchFirstHl: 0, twitchSys: {}, twitchEvents: {}, twitchDeletedMarked: 0, lateInserts: 0, lateInsertDistanceTotal: 0, lateInsertDistanceMax: 0, lateInsertAgeTotalMs: 0, lateInsertAgeMaxMs: 0, lateInsertBuckets: { near: 0, medium: 0, far: 0, veryFar: 0 }, insertComparisons: 0, sameTimestampInserts: 0, futureClamped: 0, uniKickInTwitch: 0, uniTwitchInKick: 0, uniEmoteFallback: 0, feedDropped: 0, feedTrimmed: 0, comboRows: 0, blankRecovered: 0, blankStartupIgnored: 0, blankRecoveryFailed: 0, blankRecoveryAttempts: 0, blankLastAt: 0, blankKind: '', blankMaxH: 0, blankPinned: false, blankCollapsedCount: 0, blankLastCollapsedAt: 0, blankLastEscalationAt: 0, blankClampCount: 0, blankClampSmall: 0, blankClampLarge: 0, blankClampMaxPx: 0, blankEmptyListAttempts: 0, blankZeroHeightSamples: 0, blankDetachedRows: 0, blankListReattached: 0, blankRealRecovered: 0, blankRealKind: '', blankRealLastAt: 0, blankRealMaxH: 0, blankRealPinned: false, blankFontRejected: 0, blankFontLastBad: '', blankFontReset: 0, repeatGroupsFormed: 0, repeatCollapsed: 0, repeatDeletedMembers: 0, repeatClosedGroupDeletes: 0, repeatInvariantChecks: 0, repeatInvariantFailures: 0, modRemoved: 0, modDeleteMatched: 0, modDeleteUnmatched: 0, modDeleteAmbiguous: 0, modDeleteGroupMember: 0, modDeleteRow: 0, modDeleteMatchNativeRow: 0, modDeleteMatchFingerprint: 0, modDeleteMatchAuthorText: 0, modDeleteNoNativeRow: 0, modDeleteNoFingerprint: 0, modDeleteNoText: 0, modDeleteNoUser: 0, modVanishedNoLinks: 0, modVanishedStillVisible: 0, modVanishedNoIdentity: 0, blankFontMissing: 0, blankFontBadSources: {}, mutationProfile: { batches: 0, last: null, worst: null, max: {} } };
   }
   diagReset();
   // (1.12.24) Twitch first-time fallback: users seen on Twitch this session,
@@ -3304,9 +3462,11 @@
   // Rows are added to feedEntries at once (so de-duplication sees them) but attached to the page in ONE batch per frame.
   function feedAttachPending() {
     if (!feedPending.length || !feedList) return;
-    const list = feedPending.filter((e) => !e.dead && !e.attached);
-    feedPending = [];
+    let list = feedPending.filter((e) => !e.dead && !e.attached);
+    // (1.2.4) paused: the view is frozen, so new rows stay in feedPending; only rows the blank guard asked to re-attach (e.recover) go through
+    if (feedPaused) { feedPending = list.filter((e) => !e.recover); list = list.filter((e) => e.recover); } else feedPending = [];
     if (!list.length) return;
+    list.forEach((e) => { e.recover = false; });
     const tail = feedEntries.length - list.length;
     let suffix = tail >= 0;
     for (let i = 0; suffix && i < list.length; i++) if (feedEntries[tail + i] !== list[i]) suffix = false;
@@ -3315,12 +3475,19 @@
       list.forEach((e) => { frag.appendChild(e.node); e.attached = true; });
       feedList.appendChild(frag);
     } else {
+      // Index the sorted entries once per batch; avoid repeated indexOf scans.
+      const positions = new Map();
+      feedEntries.forEach((e, i) => positions.set(e, i));
       list.forEach((e) => {
+        if (!e.node || e.dead) return;
+        if (e.node.parentNode === feedList) { e.attached = true; return; }
         let ref = null;
-        // (1.2.3) the reference must really be in the list: a stale
-        // attached flag on a dropped entry used to hand insertBefore a
-        // detached node, which throws and loses the whole batch.
-        for (let i = feedEntries.indexOf(e) + 1; i < feedEntries.length; i++) if (feedEntries[i].attached && feedEntries[i].node && feedEntries[i].node.parentNode === feedList) { ref = feedEntries[i].node; break; }
+        const at = positions.get(e);
+        for (let i = (at == null ? 0 : at + 1); i < feedEntries.length; i++) {
+          const next = feedEntries[i];
+          if (next && !next.dead && next.attached && next.node && next.node.parentNode === feedList) { ref = next.node; break; }
+        }
+        if (ref && ref.parentNode !== feedList) ref = null;
         feedList.insertBefore(e.node, ref); e.attached = true;
       });
     }
@@ -3330,8 +3497,23 @@
     feedFlushQueued = false;
     if (!feedEl) return;
     feedAttachPending();
+    if (blankRecoveryPending && feedDiag) {
+      const pending = blankRecoveryPending; blankRecoveryPending = null;
+      const st = feedViewportStats();
+      const recovered = !!(st && st.kids > 0 && (pending.kind === 'empty-list' ? st.kids > 0 : pending.kind === 'clamp' ? st.top <= Math.max(0, st.height - st.viewH) + 1 : pending.kind === 'gap' ? st.inView > 0 : pending.kind === 'detached-rows' ? st.kids > 0 : st.maxH >= 12));
+      if (recovered) {
+        feedDiag.blankRecovered += 1; feedDiag.blankLastAt = Date.now(); feedDiag.blankKind = pending.kind; feedDiag.blankMaxH = st.maxH || 0; feedDiag.blankPinned = pending.pinned;
+        const startupEmpty = pending.kind === 'empty-list' && (pending.at - (feedDiag.startedAt || pending.at)) < 5000; // (1.2.4) the list simply was not populated yet on first mount: still a verified recovery, but not a layout collapse
+        if (startupEmpty) feedDiag.blankStartupIgnored = (feedDiag.blankStartupIgnored || 0) + 1;
+        if (pending.kind !== 'clamp' && !startupEmpty) { feedDiag.blankRealRecovered += 1; feedDiag.blankRealKind = pending.kind; feedDiag.blankRealLastAt = Date.now(); feedDiag.blankRealMaxH = st.maxH || 0; feedDiag.blankRealPinned = pending.pinned; }
+      } else feedDiag.blankRecoveryFailed += 1;
+    }
     if (feedPinned) { feedEl.scrollTop = feedEl.scrollHeight; feedUnread = 0; }
-    if (feedPill) { feedPill.style.display = !feedPinned && feedUnread > 0 ? 'block' : 'none'; feedPill.textContent = '↓ ' + feedUnread + ' new message' + (feedUnread === 1 ? '' : 's'); }
+    if (feedPill) {
+      // (1.2.4) hard pause: the pill is always there while paused, and its count is the number of rows held back
+      if (feedPaused) { const n = feedBufferedCount(); feedPill.style.display = 'block'; feedPill.textContent = 'Paused \u2014 \u2193 Resume (' + (n >= FEED_PAUSE_BUFFER ? FEED_PAUSE_BUFFER + '+' : n) + ' new)'; }
+      else feedPill.style.display = 'none';
+    }
   }
   // requestAnimationFrame never fires in a hidden tab, so fall back to a timer there (the feed would otherwise fall behind while you are on another tab)
   function feedQueueFlush() {
@@ -3343,8 +3525,32 @@
   // Only the person scrolling up may unpin the feed. Layout changes (a tall ASCII-art row, late emotes, rows trimmed from the top,
   // a tab coming back from the background) never do, so the feed can no longer get stuck on "N new messages".
   function feedUserUp() {
-    if (!feedEl || !feedPinned || feedEl.scrollHeight <= feedEl.clientHeight) return;
-    feedPinned = false; feedQueueFlush();
+    if (!feedEl || feedPaused || feedEl.scrollHeight <= feedEl.clientHeight) return;
+    feedPinned = false; feedPaused = true; // (1.2.4) a hard pause: scrolling back down no longer resumes, only the pill or the L key does
+    if (feedDiag) { feedDiag.pauseCount = (feedDiag.pauseCount || 0) + 1; feedDiag.pauseStartedAt = Date.now(); }
+    feedQueueFlush();
+  }
+  // (1.2.4) Rows held back while paused: inserted in feedEntries (dedupe, repeat groups and moderation still see them) but not attached.
+  function feedBufferedCount() { let n = 0; for (let i = 0; i < feedPending.length; i++) { const e = feedPending[i]; if (e && !e.dead && !e.attached) n++; } return n; }
+  function feedTrim() { while (feedEntries.length > FEED_MAX) { if (feedDiag) feedDiag.feedTrimmed += 1; feedDrop(feedEntries.shift()); } }
+  // Paused: nothing visible is ever trimmed (the view stays static); only the unseen backlog is capped, oldest first, in batches.
+  function feedCapBuffer() {
+    if (feedPending.length <= FEED_PAUSE_BUFFER + 250) return;
+    const live = feedPending.filter((e) => e && !e.dead && !e.attached);
+    const excess = live.length - FEED_PAUSE_BUFFER;
+    if (excess <= 0) { feedPending = live; return; }
+    const drop = live.slice(0, excess);
+    feedPending = live.slice(excess);
+    if (feedDiag) feedDiag.pauseDropped = (feedDiag.pauseDropped || 0) + drop.length;
+    drop.forEach((e) => feedDrop(e));
+  }
+  function feedResume() {
+    if (!feedPaused) return;
+    const n = feedBufferedCount();
+    feedPaused = false; feedPinned = true; feedUnread = 0;
+    if (feedDiag) { feedDiag.resumeCount = (feedDiag.resumeCount || 0) + 1; feedDiag.pauseMaxBuffered = Math.max(feedDiag.pauseMaxBuffered || 0, n); }
+    feedTrim(); // oldest (already shown) rows leave first; the held rows are the newest, so they stay
+    feedFlush(); // one batched attach, then pinned to the bottom
   }
   // Feed viewport measurement, shared by the blank guard and the
   // diagnostics report (so the next report can prove which container was
@@ -3361,7 +3567,9 @@
       const h = el.offsetHeight || 0;
       if (h > 0) laidOut = true;
       const t = el.offsetTop, b = t + h;
-      if (b > top && t < bottom) { inView++; totalH += Math.min(b, bottom) - Math.max(t, top); if (h > maxH) maxH = h; }
+      const intersects = b > top && t < bottom;
+      const zeroHeightInside = h === 0 && t >= top && t < bottom;
+      if (intersects || zeroHeightInside) { inView++; totalH += Math.max(0, Math.min(b, bottom) - Math.max(t, top)); if (h > maxH) maxH = h; }
       else if (firstBelow < 0 && t >= bottom) firstBelow = i;
     }
     const root = getChatRoot();
@@ -3371,7 +3579,8 @@
       nativeRows = rows.length;
       for (let i = 0; i < Math.min(rows.length, 50); i++) { const h = rows[i].offsetHeight || 0; if (h > nativeMaxH) nativeMaxH = h; }
     }
-    return { kids: kids.length, viewH, top, height: feedEl.scrollHeight || 0, bottom, inView, totalH, maxH, firstBelow, laidOut,
+    const detachedEntries = feedEntries.reduce((n, e) => n + (e && !e.dead && e.attached && e.node && e.node.parentNode !== feedList ? 1 : 0), 0);
+    return { kids: kids.length, viewH, top, height: feedEl.scrollHeight || 0, bottom, inView, totalH, maxH, firstBelow, laidOut, listAttached: feedList.parentNode === feedEl, detachedEntries,
       nativeTop: root ? root.scrollTop || 0 : 0, nativeHeight: root ? root.scrollHeight || 0 : 0, nativeView: root ? root.clientHeight || 0 : 0,
       nativeRows, nativeMaxH };
   }
@@ -3397,87 +3606,60 @@
   //    Kick rows after 3 collapsed recoveries in case the clones went stale.
   function feedBlankGuard() {
     if (!feedEl || !feedList) return;
+    if (feedList.parentNode !== feedEl) { feedEl.appendChild(feedList); if (feedDiag) feedDiag.blankListReattached += 1; }
     const kids = feedList.children;
-    const mark = (kind, maxH) => { if (feedDiag) { feedDiag.blankRecovered += 1; feedDiag.blankLastAt = Date.now(); feedDiag.blankKind = kind; feedDiag.blankMaxH = maxH || 0; feedDiag.blankPinned = feedPinned; if (kind !== 'clamp') { feedDiag.blankRealRecovered = (feedDiag.blankRealRecovered || 0) + 1; feedDiag.blankRealKind = kind; feedDiag.blankRealLastAt = Date.now(); feedDiag.blankRealMaxH = maxH || 0; feedDiag.blankRealPinned = feedPinned; } } };
-    // (a) List empty while entries exist: re-queue the live entries for
-    // attach (feedQueueFlush re-applies ordering/trimming) instead of
-    // rebuilding anything.
+    const queueRecovery = (kind, maxH) => {
+      if (feedDiag) feedDiag.blankRecoveryAttempts += 1;
+      blankRecoveryPending = { kind, maxH: maxH || 0, pinned: feedPinned, at: Date.now() };
+    };
+    const detached = feedEntries.filter((e) => e && !e.dead && e.attached && e.node && e.node.parentNode !== feedList);
+    if (detached.length) {
+      detached.forEach((e) => { e.attached = false; e.recover = true; if (!feedPending.includes(e)) feedPending.push(e); });
+      if (feedDiag) feedDiag.blankDetachedRows += detached.length;
+      queueRecovery('detached-rows', 0); feedQueueFlush(); return;
+    }
     if (!kids.length) {
       if (feedEntries.length) {
-        feedEntries.forEach((e) => { if (!e.dead && e.node && !e.node.isConnected) { e.attached = false; feedPending.push(e); } });
-        if (feedPending.length) { mark('empty-list', 0); feedQueueFlush(); }
+        const now = Date.now();
+        if (feedDiag && now - (feedDiag.blankEmptyListLastAt || 0) < 1000) return;
+        if (feedDiag) { feedDiag.blankEmptyListLastAt = now; feedDiag.blankEmptyListAttempts += 1; }
+        feedEntries.forEach((e) => {
+          if (!e.dead && e.node && e.node.parentNode !== feedList && !feedPending.includes(e)) { e.attached = false; e.recover = true; feedPending.push(e); }
+        });
+        if (feedPending.length) { queueRecovery('empty-list', 0); feedQueueFlush(); }
       }
       return;
     }
     const st = feedViewportStats();
     if (!st || !st.viewH) return;
-    // jsdom reports offsetHeight 0 for every row, so with no laid-out row
-    // we cannot tell a real collapse from "no layout engine" — skip
-    // rather than "recovering" every second in tests.
-    if (!st.laidOut) return;
-    // (b) ScrollTop beyond the content: clamp it. Pinned, the target is
-    // the bottom anyway, so this is safe in either state.
-    // A 1px overshoot is routine in fast chat: trimming old rows shrinks
-    // the content, so a pinned scrollTop sits past the new bottom for a
-    // moment. Count only a real overshoot (> 8px) as a recovery; smaller
-    // ones are silent clamp adjustments, not blank-chat recoveries, so
-    // they must not trip the warning (live Firefox report 2026-12-09:
-    // 57 clamp "recoveries" in 176s, tallest row 67px, never collapsed).
     const maxTop = Math.max(0, st.height - st.viewH);
     if (st.top > maxTop) {
+      const delta = st.top - maxTop;
       feedEl.scrollTop = maxTop;
-      if (st.top - maxTop > 8) mark('clamp', st.maxH);
-      else if (feedDiag) feedDiag.blankClampCount = (feedDiag.blankClampCount || 0) + 1;
-      feedQueueFlush();
+      if (feedDiag) {
+        feedDiag.blankClampCount += 1; feedDiag.blankClampMaxPx = Math.max(feedDiag.blankClampMaxPx || 0, delta);
+        if (delta > 8) feedDiag.blankClampLarge += 1; else feedDiag.blankClampSmall += 1;
+      }
+      if (delta > 8) { queueRecovery('clamp', st.maxH); feedQueueFlush(); }
       return;
     }
-    // (c) No row intersects the viewport: move to the nearest real row.
-    // Unpinned this keeps the user scrolled up (nearest row, not the
-    // bottom); pinned it lands on the live edge.
-    if (st.inView === 0) {
+    if (st.inView === 0 && st.laidOut) {
       const target = st.firstBelow >= 0 ? kids[st.firstBelow].offsetTop : maxTop;
-      feedEl.scrollTop = Math.min(target, maxTop);
-      mark('gap', 0);
-      feedQueueFlush();
-      return;
+      feedEl.scrollTop = Math.min(target, maxTop); queueRecovery('gap', 0); feedQueueFlush(); return;
     }
-    // (d) Collapsed rows: rows intersect the viewport but the tallest is
-    // under 12px. Scrolling cannot fix this — the collapse is a font-size
-    // collapse (see feedSyncFont), so reset the font to the last known-good
-    // size FIRST, then force a layout reflow, and verify the reflow worked
-    // before calling it a recovery. The old code only toggled display and
-    // then called feedSyncFont(), which re-applied the poisoned size — so
-    // the recovery never held (live 2026-12-09: 9 collapses in 3 minutes).
-    // Unpinned: leave scrollTop alone.
-    if (st.maxH < 12) {
+    if (!st.laidOut || st.maxH < 12) {
       const now = Date.now();
+      if (feedDiag) feedDiag.blankZeroHeightSamples += 1;
       if (feedDiag && now - (feedDiag.blankLastCollapsedAt || 0) < 5000) return;
-      feedEl.style.fontSize = feedFontGood || FEED_FONT_DEFAULT;
-      feedFontAt = 0; // let the next feedSyncFont re-sample (clamped) instead of trusting the poisoned size
-      if (feedDiag) feedDiag.blankFontReset = (feedDiag.blankFontReset || 0) + 1;
-      feedList.style.display = 'none';
-      void feedList.offsetHeight; // force reflow
-      feedList.style.display = '';
+      feedEl.style.fontSize = feedFontGood || FEED_FONT_DEFAULT; feedFontAt = 0;
+      if (feedDiag) feedDiag.blankFontReset += 1;
+      feedList.style.display = 'none'; void feedList.offsetHeight; feedList.style.display = '';
       feedSyncFont();
-      if (feedDiag) { feedDiag.blankLastCollapsedAt = now; feedDiag.blankCollapsedCount = (feedDiag.blankCollapsedCount || 0) + 1; }
-      // Verify: re-measure after the reflow. If the rows are still
-      // collapsed, the font reset did not take — do not pretend it did:
-      // escalate immediately (no waiting for 3 collapses) and rebuild the
-      // visible rows from their source data.
-      const st2 = feedViewportStats();
-      if (st2 && st2.laidOut && st2.maxH < 12) {
-        feedRebuildVisibleRows();
-        if (feedDiag) feedDiag.blankLastEscalationAt = now;
-      }
-      mark('collapsed', st.maxH);
-      // Escalation: after 3 collapsed recoveries the rows themselves may
-      // be stale — rebuild the visible rows from their source data. The
-      // old escalation re-cloned Kick rows only, but the live collapse was
-      // mostly Twitch rows (303/440), which it never touched.
-      if (feedDiag && feedDiag.blankCollapsedCount >= 3 && now - (feedDiag.blankLastEscalationAt || 0) > 10000) {
-        feedDiag.blankLastEscalationAt = now;
-        feedRebuildVisibleRows();
-      }
+      if (feedDiag) { feedDiag.blankLastCollapsedAt = now; feedDiag.blankCollapsedCount += 1; }
+      let st2 = feedViewportStats();
+      if (st2 && (!st2.laidOut || st2.maxH < 12)) { feedRebuildVisibleRows(); st2 = feedViewportStats(); if (feedDiag) feedDiag.blankLastEscalationAt = now; }
+      if (st2 && st2.laidOut && st2.maxH >= 12) queueRecovery('collapsed', st2.maxH);
+      else if (feedDiag) feedDiag.blankRecoveryFailed += 1;
       if (feedPinned) feedEl.scrollTop = feedEl.scrollHeight;
       feedQueueFlush();
     }
@@ -3494,10 +3676,12 @@
   function feedRebuildVisibleRows() {
     if (!feedEl || !feedList) return;
     const top = feedEl.scrollTop || 0, bottom = top + (feedEl.clientHeight || 0);
+    const before = feedViewportStats();
+    const rebuildAll = !!(before && before.kids && before.maxH < 12);
     feedEntries.forEach((e) => {
       if (!e.attached || !e.node || e.dead) return;
       const t = e.node.offsetTop, b = t + (e.node.offsetHeight || 0);
-      if (b <= top || t >= bottom) return; // only the rows in view
+      if (!rebuildAll && (b <= top || t >= bottom)) return; // normally only visible rows; all rows if the feed collapsed completely
       if (e.kind === 'kick' && e.src && e.src.isConnected) { kickRefresh(e, e.src); return; }
       if (e.kind === 'twitch' && e.m) {
         const wasOff = !!e.node.__kvxOff;
@@ -3510,6 +3694,10 @@
         if (wasOff) rowActive(fresh, false);
         if (feedIO) feedIO.observe(fresh);
         repeatBadgeSync(e); // (1.2.1) the rebuild replaced the node: put the repeat-count badge back
+      }
+      if (e.kind === 'twitch-sys' && e.ev) {
+        const fresh = twitchSysNode(e.ev);
+        e.node.replaceWith(fresh); e.node = fresh;
       }
     });
   }
@@ -3524,8 +3712,15 @@
   function feedSyncFont() {
     if (!feedEl || Date.now() - feedFontAt < 2000) return;
     feedFontAt = Date.now();
-    const sample = feedRoot && feedRoot.querySelector('span[class*="leading-"]');
-    const cs = getComputedStyle(sample || feedRoot || document.body);
+    // Only sample a real native chat-message body. Falling back to the page
+    // body or an empty chat container measures unrelated typography and was
+    // responsible for noisy rejected samples in short diagnostic sessions.
+    const sample = feedRoot && feedRoot.querySelector(MSG_SEL + ' span[class*="leading-"]');
+    if (!sample || !sample.isConnected) {
+      if (feedDiag) feedDiag.blankFontMissing = (feedDiag.blankFontMissing || 0) + 1;
+      return;
+    }
+    const cs = getComputedStyle(sample);
     // (1.2.1) Never adopt a poisoned font size. The size is sampled from
     // Kick's live DOM, and the live 2026-12-09 Firefox report proved that
     // sample can come back ~0px (a font-size:0 ancestor in the live page):
@@ -3545,7 +3740,13 @@
       feedFontGood = cs.fontSize;
       feedEl.style.fontSize = cs.fontSize;
     } else {
-      if (feedDiag) { feedDiag.blankFontRejected = (feedDiag.blankFontRejected || 0) + 1; feedDiag.blankFontLastBad = cs.fontSize || '(empty)'; }
+      if (feedDiag) {
+        feedDiag.blankFontRejected = (feedDiag.blankFontRejected || 0) + 1;
+        const source = (sample.tagName || 'node').toLowerCase() + (typeof sample.className === 'string' && sample.className ? '.' + sample.className.split(/\s+/).slice(0, 3).join('.') : '');
+        const bad = (cs.fontSize || '(empty)') + ' @ ' + source.slice(0, 80);
+        feedDiag.blankFontLastBad = bad;
+        feedDiag.blankFontBadSources[bad] = (feedDiag.blankFontBadSources[bad] || 0) + 1;
+      }
       feedEl.style.fontSize = feedFontGood || FEED_FONT_DEFAULT;
       if (!feedFontGood) feedFontGood = FEED_FONT_DEFAULT;
     }
@@ -3608,11 +3809,17 @@
     if (twitchLag.ema > 2000) w.push({ level: 'warn', text: 'Twitch lag is high (~' + (twitchLag.ema / 1000).toFixed(1) + 's) — rows may slot in late; see Late inserts below.' });
     if ((d.badgeUnmatched || []).length) w.push({ level: 'info', text: 'Twitch badge tags with no image: ' + d.badgeUnmatched.slice(0, 5).join(', ') + '.' });
     const errs = [...(d.badgeErrors || []), ...(d.extraErrors || []), ...(d.sevenTvErrors || [])];
-    if (errs.length) w.push({ level: 'warn', text: 'Emote/badge load error: ' + errs[0] });
+    const real7 = (d.sevenTvErrors || []).filter((x) => !/has no 7TV emote set/.test(x));
+    const ffzOnly = (d.extraErrors || []).length && d.extraErrors.every((x) => /^ffz/i.test(x)) && !(d.badgeErrors || []).length && !real7.length && (d.bttvGlobalEmotes || 0) > 0;
+    if (ffzOnly) w.push({ level: 'info', text: 'FrankerFaceZ emotes unavailable (' + d.extraErrors[0] + ') — BTTV and 7TV are loaded, so only FFZ-only emote names will not render.' });
+    else if (errs.length) w.push({ level: 'warn', text: 'Emote/badge load error: ' + errs[0] });
     if (d.initError) w.push({ level: 'warn', text: 'Setup problem: ' + d.initError });
     if (!S.chat.twitchEvents) w.push({ level: 'info', text: 'Twitch event rows are off — subs, raids and room-state rows will not appear.' + (modLogOn() ? ' Moderation (deletes, timeouts, bans) is in the moderation log.' : ' Moderation rows will not appear either.') });
     if (s === 'connected' && !twitchEmoteMap.size) w.push({ level: 'warn', text: 'No Twitch emote map received yet — unified emotes in Kick rows cannot render.' });
     if ((dg.blankRealRecovered || 0)) w.push({ level: 'warn', text: 'Blank chat guard recovered ' + dg.blankRealRecovered + ' time(s) — last ' + diagAgo(dg.blankRealLastAt) + ' (' + (dg.blankRealKind || '?') + (dg.blankRealPinned ? ', pinned' : ', scrolled up') + ', tallest row in view ' + (dg.blankRealMaxH || 0) + 'px). If this keeps growing, the feed layout is collapsing repeatedly.' });
+    if ((dg.blankRecoveryFailed || 0)) w.push({ level: 'warn', text: 'Blank-feed recovery failed ' + dg.blankRecoveryFailed + ' time(s); inspect feed container and row dimensions.' });
+    if ((dg.repeatInvariantFailures || 0)) w.push({ level: 'warn', text: 'Repeat-group integrity check found ' + dg.repeatInvariantFailures + ' inconsistent group state(s).' });
+    if ((dg.modDeleteUnmatched || 0) || (dg.modDeleteAmbiguous || 0)) w.push({ level: 'info', text: 'Kick deletion matching: ' + (dg.modDeleteUnmatched || 0) + ' unmatched and ' + (dg.modDeleteAmbiguous || 0) + ' ambiguous; only unique matches are removed automatically.' });
     return w;
   }
   function feedDiagSections() {
@@ -3639,10 +3846,12 @@
         ['Twitch hidden', diagBreakdown(dg.twitchHidden)],
         ['Chat speed', feedRate().toFixed(1) + '/s'],
         ['Dropped / trimmed', dg.feedDropped + ' / ' + dg.feedTrimmed],
-        ['Unread (scrolled up)', String(feedUnread) + (feedPinned ? ' · pinned to bottom' : ' · scrolled up')],
+        ['Pause', (feedPaused ? 'PAUSED · ' + feedBufferedCount() + ' held' : 'live (pinned to bottom)') + ' · ' + (dg.pauseCount || 0) + ' pauses, ' + (dg.resumeCount || 0) + ' resumes, max held ' + (dg.pauseMaxBuffered || 0) + ', dropped past cap ' + (dg.pauseDropped || 0)],
         ['Repeated messages', (dg.repeatGroupsFormed || 0) + ' groups formed · ' + (dg.repeatCollapsed || 0) + ' messages folded into groups · ' + repeatGroups.size + ' open now' + (repeatOn() ? '' : ' · off (setting)')],
-        ['Blank guard', (dg.blankRecovered || 0) + ' recoveries' + (dg.blankRecovered ? ' · last ' + diagAgo(dg.blankLastAt) + ' (' + (dg.blankKind || '?') + (dg.blankPinned ? ', pinned' : ', scrolled up') + ', tallest row ' + (dg.blankMaxH || 0) + 'px)' : ' · none yet') + ((dg.blankClampCount || 0) ? ' · clamp adjustments: ' + dg.blankClampCount : '') + ((dg.blankFontRejected || 0) ? ' · bad font samples rejected: ' + dg.blankFontRejected + (dg.blankFontLastBad ? ' (last: ' + dg.blankFontLastBad + ')' : '') : '') + ((dg.blankFontReset || 0) ? ' · font resets: ' + dg.blankFontReset : '')],
-        ['Feed scroll', (() => { const st = feedViewportStats(); return st ? 'top ' + st.top + ' / height ' + st.height + ' · view ' + st.viewH + ' · rows in view ' + st.inView + ' · tallest ' + st.maxH + 'px' : '—'; })()],
+        ['Blank guard', (dg.blankRecovered || 0) + ' verified recoveries · ' + (dg.blankRecoveryAttempts || 0) + ' attempts · ' + (dg.blankRecoveryFailed || 0) + ' failed' + (dg.blankRecovered ? ' · last ' + diagAgo(dg.blankLastAt) + ' (' + (dg.blankKind || '?') + (dg.blankPinned ? ', pinned' : ', scrolled up') + ', tallest row ' + (dg.blankMaxH || 0) + 'px)' : ' · none verified') + ((dg.blankClampCount || 0) ? ' · clamp adjustments: ' + dg.blankClampCount + ' (small ' + (dg.blankClampSmall || 0) + ', large ' + (dg.blankClampLarge || 0) + ', max ' + (dg.blankClampMaxPx || 0) + 'px)' : '') + ((dg.blankEmptyListAttempts || 0) ? ' · empty-list attempts: ' + dg.blankEmptyListAttempts : '') + ((dg.blankDetachedRows || 0) ? ' · detached rows requeued: ' + dg.blankDetachedRows : '') + ((dg.blankListReattached || 0) ? ' · feed list reattached: ' + dg.blankListReattached : '') + ((dg.blankZeroHeightSamples || 0) ? ' · zero-height samples: ' + dg.blankZeroHeightSamples : '') + ((dg.blankFontRejected || 0) ? ' · bad font samples rejected: ' + dg.blankFontRejected + (dg.blankFontLastBad ? ' (last: ' + dg.blankFontLastBad + ')' : '') : '') + ((dg.blankFontMissing || 0) ? ' · no native font sample: ' + dg.blankFontMissing : '') + ((dg.blankFontReset || 0) ? ' · font resets: ' + dg.blankFontReset : '')],
+        ['Feed scroll', (() => { const st = feedViewportStats(); return st ? 'top ' + st.top + ' / height ' + st.height + ' · view ' + st.viewH + ' · rows in view ' + st.inView + ' · tallest ' + st.maxH + 'px · list attached ' + (st.listAttached ? 'yes' : 'no') + ' · detached entries ' + st.detachedEntries : '—'; })()],
+        ['Mutation profile', (() => { const p = dg.mutationProfile || {}; const w = p.worst; return p.batches ? p.batches + ' batches · worst ' + (w ? w.totalMs + 'ms / ' + w.records + ' records (' + Object.entries(w.phases || {}).map(([k,v]) => k + ' ' + v + 'ms').join(', ') + ')' : '—') : 'not sampled'; })()],
+        ['Live-pass extraction cache', 'extracted ' + (counters['live:extract'] || 0) + ' · reused ' + (counters['live:cache-hit'] || 0) + ' · cache reuse ' + (((counters['live:extract'] || 0) + (counters['live:cache-hit'] || 0)) ? Math.round(100 * (counters['live:cache-hit'] || 0) / ((counters['live:extract'] || 0) + (counters['live:cache-hit'] || 0))) : 0) + '%'],
       ] },
       { sec: 'First-time chatters (Twitch only)', rows: [
         ['first-msg=1', String(dg.twitchFirst1)],
@@ -3653,7 +3862,8 @@
       ] },
       { sec: 'Latency & ordering', rows: [
         ['Twitch lag', 'EMA ' + Math.round(twitchLag.ema) + 'ms · last ' + twitchLag.last + 'ms · max ' + twitchLag.max + 'ms · ' + twitchLag.n + ' messages'],
-        ['Late inserts', String(dg.lateInserts) + ' (rows slotted into time order instead of the bottom)'],
+        ['Late inserts', String(dg.lateInserts) + ' · avg distance ' + (dg.lateInserts ? (dg.lateInsertDistanceTotal / dg.lateInserts).toFixed(1) : '0') + ' rows · max ' + (dg.lateInsertDistanceMax || 0) + ' · avg age ' + (dg.lateInserts ? Math.round(dg.lateInsertAgeTotalMs / dg.lateInserts) : 0) + 'ms · max age ' + (dg.lateInsertAgeMaxMs || 0) + 'ms'],
+        ['Insertion distances', '1–5: ' + (dg.lateInsertBuckets.near || 0) + ' · 6–25: ' + (dg.lateInsertBuckets.medium || 0) + ' · 26–100: ' + (dg.lateInsertBuckets.far || 0) + ' · 100+: ' + (dg.lateInsertBuckets.veryFar || 0) + ' · comparisons ' + (dg.insertComparisons || 0) + ' · equal-time ' + (dg.sameTimestampInserts || 0)],
         ['Future-clamped', String(dg.futureClamped) + ' (clock skew)'],
       ] },
       { sec: 'Emotes', rows: [
@@ -3666,7 +3876,14 @@
       { sec: 'Events & moderation', rows: [
         ['Moderation rows', diagBreakdown(dg.twitchSys)],
         ['Event rows', diagBreakdown(dg.twitchEvents)],
-        ['Deleted rows removed', String(dg.twitchDeletedMarked)], // (1.2.3) renamed: deletes leave the feed now, they are not marked in place any more
+        ['Twitch deleted rows removed', String(dg.twitchDeletedMarked)],
+        ['Kick delete matching', 'matched ' + (dg.modDeleteMatched || 0) + ' · unmatched ' + (dg.modDeleteUnmatched || 0) + ' · ambiguous ' + (dg.modDeleteAmbiguous || 0)],
+        ['Kick delete effects', 'group members ' + (dg.modDeleteGroupMember || 0) + ' · feed rows ' + (dg.modDeleteRow || 0)],
+        ['Kick match methods', 'native row ' + (dg.modDeleteMatchNativeRow || 0) + ' · fingerprint ' + (dg.modDeleteMatchFingerprint || 0) + ' · author+text ' + (dg.modDeleteMatchAuthorText || 0)],
+        ['Kick unmatched reasons', 'no row ' + (dg.modDeleteNoNativeRow || 0) + ' · no fingerprint ' + (dg.modDeleteNoFingerprint || 0) + ' · no text ' + (dg.modDeleteNoText || 0) + ' · no user ' + (dg.modDeleteNoUser || 0)],
+        ['Vanished rows ignored', 'no links ' + (dg.modVanishedNoLinks || 0) + ' · still visible/duplicate ' + (dg.modVanishedStillVisible || 0) + ' · missing identity ' + (dg.modVanishedNoIdentity || 0)],
+        ['Repeat integrity', (dg.repeatInvariantChecks || 0) + ' checks · ' + (dg.repeatInvariantFailures || 0) + ' failures · ' + (dg.repeatDeletedMembers || 0) + ' deleted members (' + (dg.repeatClosedGroupDeletes || 0) + ' after group close) · ' + repeatByMsgId.size + ' Twitch delete IDs tracked'], // (1.2.3) renamed: deletes leave the feed now, they are not marked in place any more
+        ['Moderation event accounting', 'received ' + (counters['mod:received'] || 0) + ' · accepted ' + (counters['mod:accepted'] || 0) + ' · duplicates skipped ' + (counters['mod:duplicate-skipped'] || 0) + ' · identified deletes use 10m identity dedupe; anonymous deletes 5s'],
         ['Moderation log', modLog.length + ' entries (newest first) · ' + (dg.modRemoved || 0) + ' rows removed from the feed'],
         ['Combo rows', String(dg.comboRows || 0)],
         ['Room state', d.roomState ? Object.entries(d.roomState).filter(([, v]) => v).map(([k, v]) => k + '=' + v).join(', ') || 'all modes off' : '—'],
@@ -3961,7 +4178,7 @@
       const grouped = ev.targetMsgId ? repeatByMsgId.get(ev.targetMsgId) : null;
       const hit = ev.targetMsgId ? feedEntries.find((e) => e.kind === 'twitch' && e.m && e.m.id === ev.targetMsgId) : null;
       const html = modLogBodyHtml(hit || grouped); // (1.2.3) the row's own rendered body, emotes as images — captured before the row leaves the feed
-      if (grouped && grouped.group && !grouped.groupDeleted) { grouped.groupDeleted = true; repeatDeleteMember(grouped.group, grouped); }
+      if (grouped && grouped.group && !grouped.groupDeleted) repeatDeleteMember(grouped.group, grouped);
       if (hit && !hit.dead && !(hit.group && hit.group.count > 0)) { if (feedDiag) feedDiag.twitchDeletedMarked += 1; feedDropMod(hit); }
       if (feedDiag) feedDiag.twitchSys['mod:delete'] = (feedDiag.twitchSys['mod:delete'] || 0) + 1;
       modLogAdd({ platform: 'twitch', action: 'delete', user: ev.user || '', text: ev.deletedText || '', html, source: 'unknown', t: Number(ev.time) || Date.now() });
@@ -4463,29 +4680,49 @@
   }
 
   function feedDrop(old) {
+    if (!old) return;
+    const wasDead = !!old.dead;
     old.dead = true;
-    if (old.group && old.group.entry === old) repeatCloseGroup(old.group); // the group row left the feed (500-cap trim): the group closes
-    if (feedDiag) feedDiag.feedDropped += 1;
-    if (feedIO && old.attached) feedIO.unobserve(old.node);
-    old.node.remove();
-    old.attached = false; // (1.2.3) a dropped row is no longer attached: feedAttachPending picks its insertBefore reference from attached entries, and a detached node as ref throws NotFoundError and loses the whole pending batch — a late Twitch message arriving after a deletion hit exactly this (the row never appeared, and the error surfaced as window.onerror)
+    if (old.group && old.group.entry === old) repeatCloseGroup(old.group);
+    if (feedDiag && !wasDead) feedDiag.feedDropped += 1;
+    if (feedIO && old.attached && old.node) feedIO.unobserve(old.node);
+    if (old.node && old.node.parentNode) old.node.remove();
+    old.attached = false;
+    // Moderation and empty groups must leave the canonical sorted index too.
+    const at = feedEntries.indexOf(old);
+    if (at >= 0) feedEntries.splice(at, 1);
     if (old.src && feedSrc.get(old.src) === old) feedSrc.delete(old.src);
+    if (old.m && old.m.id && repeatByMsgId.get(old.m.id) === old) repeatByMsgId.delete(old.m.id);
+    if (old.m && old.m.id && feedTwitchIds.get(old.m.id) === old) feedTwitchIds.delete(old.m.id);
+  }
+  function feedUpperBound(entries, t, seq, onCompare) {
+    let lo = 0, hi = entries.length;
+    while (lo < hi) { const mid = (lo + hi) >>> 1; if (onCompare) onCompare(); const e = entries[mid]; const beforeOrEqual = e.t < t || (e.t === t && (seq == null || (e.seq || 0) <= seq)); if (beforeOrEqual) lo = mid + 1; else hi = mid; }
+    return lo;
   }
   function feedInsert(entry) {
-    // keep sorted by true message time; entries with equal time keep insertion order.
-    // A late Twitch row (sent a while ago, delivered now) slots into its time
-    // position instead of jumping to the bottom.
-    let i = feedEntries.length;
-    while (i > 0 && feedEntries[i - 1].t > entry.t) i -= 1;
+    const oldLength = feedEntries.length;
+    const i = feedUpperBound(feedEntries, entry.t, entry.seq, () => { if (feedDiag) feedDiag.insertComparisons += 1; }); // stable O(log n) insertion point
+    if (feedDiag && ((i > 0 && feedEntries[i - 1].t === entry.t) || (i < oldLength && feedEntries[i].t === entry.t))) feedDiag.sameTimestampInserts += 1;
+    const distance = oldLength - i;
     feedEntries.splice(i, 0, entry);
-    if (feedDiag && i < feedEntries.length - 1) feedDiag.lateInserts += 1; // not appended at the end: it arrived late and was slotted into time order
+    if (distance > 0 && feedDiag) {
+      feedDiag.lateInserts += 1; feedDiag.lateInsertDistanceTotal += distance;
+      feedDiag.lateInsertDistanceMax = Math.max(feedDiag.lateInsertDistanceMax, distance);
+      if (distance <= 5) feedDiag.lateInsertBuckets.near += 1;
+      else if (distance <= 25) feedDiag.lateInsertBuckets.medium += 1;
+      else if (distance <= 100) feedDiag.lateInsertBuckets.far += 1;
+      else feedDiag.lateInsertBuckets.veryFar += 1;
+      const age = Math.max(0, (entry.arrival || Date.now()) - entry.t);
+      feedDiag.lateInsertAgeTotalMs += age; feedDiag.lateInsertAgeMaxMs = Math.max(feedDiag.lateInsertAgeMaxMs, age);
+    }
     feedPending.push(entry);
-    // unread counts use ARRIVAL, not message time: a late row is still new to you
     const arr = entry.arrival || entry.t;
-    if (arr >= Date.now() - 2000) { if (!feedPinned) feedUnread += 1; }
-    while (feedEntries.length > FEED_MAX) { if (feedDiag) feedDiag.feedTrimmed += 1; feedDrop(feedEntries.shift()); }
+    if (arr >= Date.now() - 2000 && !feedPinned) feedUnread += 1;
+    if (feedPaused) feedCapBuffer(); else feedTrim();
     feedQueueFlush();
   }
+
   /* ----- Collapse repeated messages (1.2.1) -----
      In fast chat the same emote or copypasta from hundreds of people
      drowns the feed, so identical live messages collapse into one row
@@ -4533,13 +4770,33 @@
     b.title = g.count + ' identical messages';
     b.style.display = g.count > 1 ? '' : 'none';
   }
-  function repeatCloseGroup(g) {
-    if (!g || g.closed) return;
-    g.closed = true;
-    repeatGroups.delete(g.key);
-    if (g.members) g.members.forEach((e) => { if (e.m && e.m.id) repeatByMsgId.delete(e.m.id); });
+  function repeatCloseGroup(g, retainForModeration) {
+    if (!g || g.disposed) return;
+    if (!g.closed) { g.closed = true; repeatGroups.delete(g.key); }
+    if (retainForModeration) {
+      // A closed group remains visible until its row is trimmed. Keep only
+      // lightweight message identities so late deletes can still decrement
+      // its count without retaining thousands of detached DOM nodes.
+      (g.members || []).forEach((e) => {
+        if (e.m && e.m.id) {
+          repeatByMsgId.set(e.m.id, { kind: e.kind, group: g, groupDeleted: false, m: { id: e.m.id }, user: e.m.user || '', text: e.m.text || e.text || '', seq: e.seq, dead: false, node: null, src: null, attached: false });
+        }
+        if (e !== g.entry) {
+          e.node = null; e.src = null; e.attached = false;
+          if (e.m) e.m = { id: e.m.id, user: e.m.user, text: e.m.text };
+        }
+      });
+      g.members = [];
+      return;
+    }
+    g.disposed = true;
+    (g.memberIds || new Set()).forEach((id) => { const mapped = repeatByMsgId.get(id); if (mapped && mapped.group === g) repeatByMsgId.delete(id); });
+    if (g.members) g.members.forEach((e) => { if (e.m && e.m.id && repeatByMsgId.get(e.m.id) === e) repeatByMsgId.delete(e.m.id); });
+    if (g.memberIds) g.memberIds.clear();
+    if (g.deletedKeys) g.deletedKeys.clear();
     g.members = [];
   }
+
   function repeatAddMember(g, entry) {
     // A new identical message while the group is open: count it in
     // place. No new row, no re-animation — only the badge text
@@ -4547,7 +4804,7 @@
     g.members.push(entry);
     entry.group = g;
     if (g.users) { const u = (entry.kind === 'twitch' ? (entry.m && entry.m.user) : entry.user) || ''; if (u) g.users.add(u); }
-    if (entry.m && entry.m.id) repeatByMsgId.set(entry.m.id, entry);
+    if (entry.m && entry.m.id) { repeatByMsgId.set(entry.m.id, entry); if (g.memberIds) g.memberIds.add(entry.m.id); }
     g.count += 1;
     if (feedDiag) feedDiag.repeatCollapsed = (feedDiag.repeatCollapsed || 0) + 1;
     repeatBadgeSync(g.entry);
@@ -4567,14 +4824,14 @@
   }
   function repeatFormGroup(key, members) {
     const first = members[0];
-    const g = { key, firstT: first.repeatAt, count: members.length, entry: first, members: members.slice(), closed: false };
+    const g = { key, firstT: first.repeatAt, count: members.length, entry: first, members: members.slice(), closed: false, disposed: false, memberIds: new Set(), deletedKeys: new Set() };
     // (1.2.2) the group's senders, for the summary's chatter count: the
     // folded members leave the feed, and repeatCloseGroup clears the
     // member list — but the senders stay on the group, so a closed storm
     // still counts every person who sent it.
     g.users = new Set();
     members.forEach((e) => { const u = (e.kind === 'twitch' ? (e.m && e.m.user) : e.user) || ''; if (u) g.users.add(u); });
-    members.forEach((e) => { e.group = g; if (e.m && e.m.id) repeatByMsgId.set(e.m.id, e); });
+    members.forEach((e) => { e.group = g; if (e.m && e.m.id) { repeatByMsgId.set(e.m.id, e); g.memberIds.add(e.m.id); } });
     // Every member after the first leaves the feed; the first member's
     // row becomes the group row (same node, same position, same time).
     for (let i = 1; i < members.length; i++) repeatRemoveMember(members[i]);
@@ -4605,36 +4862,101 @@
     repeatFormGroup(key, members);
   }
   function repeatDeleteMember(g, member) {
-    // A moderation delete for one copy in a group: the group shrinks by
-    // one instead of losing its row. At zero the group row goes away
-    // entirely; at one the badge hides and the row reads as a normal
-    // single message again. The deleted copy leaves the member list, so
-    // dissolving the group later never resurrects it — and so the group
-    // row (first member's node) never gets painted as "deleted" while it
-    // still stands for live copies: the delete branches below skip the
-    // deleted styling whenever the group survives.
-    if (!g || g.closed || g.count <= 0) return;
+    if (!g || g.disposed || g.count <= 0 || !member) return;
+    const id = member.m && member.m.id ? member.m.id : member.id || '';
+    const key = id ? 'id:' + id : (member.seq != null ? 'seq:' + member.seq : '');
+    if (g.closed) {
+      if (member.groupDeleted || (key && g.deletedKeys.has(key))) return;
+      if (key) g.deletedKeys.add(key);
+      member.groupDeleted = true;
+      if (id) {
+        g.memberIds.delete(id);
+        const mapped = repeatByMsgId.get(id);
+        if (mapped && mapped.group === g) repeatByMsgId.delete(id);
+      }
+      g.count = Math.max(0, g.count - 1);
+      if (feedDiag) { feedDiag.repeatCollapsed = Math.max(0, (feedDiag.repeatCollapsed || 0) - 1); feedDiag.repeatDeletedMembers += 1; feedDiag.repeatClosedGroupDeletes += 1; }
+      if (g.count <= 0) {
+        const row = g.entry;
+        if (row) feedDropMod(row);
+        return;
+      }
+      // The old representative may itself have been deleted. Keep its
+      // identical visible row as a display shell for the surviving copies.
+      repeatBadgeSync(g.entry);
+      return;
+    }
     const mi = g.members ? g.members.indexOf(member) : -1;
-    if (mi >= 0) g.members.splice(mi, 1);
-    g.count -= 1;
-    if (feedDiag) feedDiag.repeatCollapsed = Math.max(0, (feedDiag.repeatCollapsed || 0) - 1);
+    if (mi < 0 || member.groupDeleted) return; // duplicate notices never decrement twice
+    const wasRepresentative = g.entry === member;
+    member.groupDeleted = true;
+    g.members.splice(mi, 1);
+    member.dead = true; member.attached = false;
+    if (id) { g.memberIds.delete(id); if (repeatByMsgId.get(id) === member) repeatByMsgId.delete(id); }
+    repeatRecent.forEach((arr, rkey) => { const at = arr.indexOf(member); if (at >= 0) { arr.splice(at, 1); if (!arr.length) repeatRecent.delete(rkey); } });
+    g.count = g.members.length;
+    if (feedDiag) { feedDiag.repeatCollapsed = Math.max(0, (feedDiag.repeatCollapsed || 0) - 1); feedDiag.repeatDeletedMembers += 1; }
     if (g.count <= 0) {
       const row = g.entry;
-      repeatCloseGroup(g);
-      if (row && !row.dead) feedDrop(row);
+      repeatCloseGroup(g, false);
+      if (row) feedDropMod(row);
       return;
+    }
+    if (wasRepresentative) {
+      // The deleted first copy cannot remain the group's representative:
+      // promote the next live member, including its correct platform logo.
+      const next = g.members[0];
+      const oldNode = member.node;
+      if (feedIO && oldNode && member.attached) feedIO.unobserve(oldNode);
+      if (oldNode && oldNode.parentNode && next.node) oldNode.replaceWith(next.node);
+      else if (next.node && feedList) {
+        const oldAt = feedEntries.indexOf(member);
+        let ref = null;
+        if (oldAt >= 0) for (let i = oldAt + 1; i < feedEntries.length; i++) if (feedEntries[i] !== member && feedEntries[i].attached && feedEntries[i].node && feedEntries[i].node.parentNode === feedList) { ref = feedEntries[i].node; break; }
+        feedList.insertBefore(next.node, ref);
+      }
+      const oldAt = feedEntries.indexOf(member);
+      if (oldAt >= 0) feedEntries.splice(oldAt, 1);
+      const insertAt = feedUpperBound(feedEntries, next.t, next.seq);
+      feedEntries.splice(insertAt, 0, next);
+      next.dead = false; next.attached = !!(next.node && next.node.parentNode === feedList);
+      member.attached = false;
+      g.entry = next;
+      if (feedList && next.node) {
+        if (next.node.parentNode === feedList) next.node.remove();
+        let ref = null;
+        for (let i = feedEntries.indexOf(next) + 1; i < feedEntries.length; i++) {
+          const later = feedEntries[i];
+          if (later && !later.dead && later.attached && later.node && later.node.parentNode === feedList) { ref = later.node; break; }
+        }
+        feedList.insertBefore(next.node, ref); next.attached = true;
+      }
+      if (feedIO && next.attached) feedIO.observe(next.node);
     }
     repeatBadgeSync(g.entry);
   }
+
   function repeatSweep() {
     // Once a second (from mergedTick): close groups past their open
-    // window — the row stays in the feed with its final count — and drop
-    // stale repeat candidates so the maps cannot grow without bound.
+    // window — the row stays in the feed with its final count. Keep only
+    // lightweight Twitch message IDs until the visible group row is trimmed,
+    // so late moderation deletes can still correct a closed group's count.
     const now = Date.now();
-    repeatGroups.forEach((g) => { if (!g.closed && now - g.firstT > REPEAT_OPEN_MS) repeatCloseGroup(g); });
+    repeatGroups.forEach((g) => { if (!g.closed && now - g.firstT > REPEAT_OPEN_MS) repeatCloseGroup(g, true); });
     repeatRecent.forEach((arr, key) => {
       while (arr.length && now - arr[0].repeatAt > REPEAT_WINDOW_MS) arr.shift();
       if (!arr.length) repeatRecent.delete(key);
+    });
+    repeatCheckInvariants();
+  }
+  function repeatCheckInvariants() {
+    if (!feedDiag) return;
+    feedDiag.repeatInvariantChecks += 1;
+    repeatGroups.forEach((g) => {
+      if (!g || g.closed) return;
+      const valid = Array.isArray(g.members) && g.count === g.members.length && g.entry && !g.entry.dead &&
+        g.members.every((e) => e && e.group === g && (!e.m || !e.m.id || repeatByMsgId.get(e.m.id) === e));
+      if (!valid) feedDiag.repeatInvariantFailures += 1;
     });
   }
   function repeatDissolveAll() {
@@ -4661,7 +4983,7 @@
     // it reads as one normal message, with no group row left behind.
     feedEntries.forEach((e) => {
       if (e.group && e.group.closed && e.group.entry === e) {
-        e.group = null;
+        const g = e.group; repeatCloseGroup(g, false); e.group = null;
         if (e.node) { const bb = e.node.querySelector(':scope > .kvx-repeat-badge'); if (bb) bb.remove(); }
       }
     });
@@ -4974,12 +5296,15 @@
       entry.fp = mem.fp; entry.text = mem.text; entry.norm = norm; entry.idx = idx0;
       // (1.2.1) a moderation delete for a message folded into a group
       // shrinks the group by one instead of leaving its count wrong
-      if (mem.deleted && entry.group && !entry.groupDeleted) { entry.groupDeleted = true; repeatDeleteMember(entry.group, entry); }
+      if (mem.deleted && entry.group && !entry.groupDeleted) repeatDeleteMember(entry.group, entry);
       // (1.2.1) a deleted group member must not paint the deleted label
       // onto the group row: the row still stands for the live copies,
       // whose text is identical. Skip the re-copy (and the combo count)
       // for a deleted grouped message; the count above already moved.
       if (mem.deleted && entry.group) return;
+      // Closed repeat members keep only lightweight identity data for late
+      // moderation matching; they no longer own a rendered node to refresh.
+      if (entry.group && entry.group.closed && entry !== entry.group.entry) return;
       if (mem.deleted && modLogOn()) { if (!entry.dead) feedDropMod(entry); return; } // (1.2.3) a deleted Kick row leaves the feed entirely; the deletion is in the moderation modal
       kickRefresh(entry, el); comboKick(entry); return;
     }
@@ -5271,7 +5596,12 @@
   function twitchRefilterAll() { feedEntries.forEach((e) => { if (e.kind === 'twitch') twitchApplyFlags(e); }); }
   function mergedAddMessage(m) {
     if (!S.chat.combinedTwitchChat || m.channel !== mergedChannel() || !feedEl) return;
-    if (m.id && feedEntries.some((e) => e.kind === 'twitch' && e.m.id === m.id)) return;
+    // (1.2.4) id lookup instead of scanning every row: the scan was O(rows) per message, and a paused feed holds up to ~5,500 rows
+    if (m.id) {
+      const seen = feedTwitchIds.get(m.id);
+      if (seen && !seen.dead) return;
+      if (feedTwitchIds.size > 3 * (FEED_MAX + FEED_PAUSE_BUFFER)) { feedTwitchIds.clear(); feedEntries.forEach((e) => { if (e.kind === 'twitch' && e.m && e.m.id && !e.dead) feedTwitchIds.set(e.m.id, e); }); }
+    }
     // (1.12.24) First-msg fallback: only when Twitch omitted the tag. The
     // result is stored on m, so a later re-filter still marks the same row.
     const twLow = (m.user || '').toLowerCase();
@@ -5292,6 +5622,7 @@
       if (twitchLag.n % 20 === 0) setFeedStatus();
     }
     const entry = { t, arrival, seq: ++feedSeq, kind: 'twitch', node: twitchNode(m), m, fp: '', src: null, live: true }; // Twitch privmsg is always a live arrival: no backlog
+    if (m.id) feedTwitchIds.set(m.id, entry);
     twitchApplyFlags(entry);
     trMarkBody(entry);
     // Combo tracking sees every real message. Filter-hidden rows never feed combos.
@@ -5384,7 +5715,6 @@
      counter, and each of them restarts the 5-second countdown. When it runs out the badge shows its final count and fades, and one
      row is added to the combined feed with the emote, its name and the final count. */
   /* combo:begin */
-  const COMBO_MAX_BADGES = 3;
   const COMBO_MIN_USERS = 10; // (1.1.0) hard-coded: 10 different people inside 2 s, 5 s end countdown
   const COMBO_WINDOW_MS = 2000;
   const COMBO_END_MS = 5000;
@@ -5439,10 +5769,12 @@
   function comboMilestone(c, lvl) {
     const b = c.badge; if (!b) return;
     b.el.style.setProperty('--kvx-bl', (3 + lvl * 0.7).toFixed(1));
-    ['kvx-combo-big'].forEach((k) => { b.em.classList.remove(k); });
-    b.el.classList.remove('kvx-combo-mile'); void b.el.offsetWidth;
-    b.em.classList.add('kvx-combo-big'); b.el.classList.add('kvx-combo-mile');
-    setTimeout(() => { b.em.classList.remove('kvx-combo-big'); b.el.classList.remove('kvx-combo-mile'); }, 1100);
+    // (1.2.4) restart without a forced reflow: alternate between twin classes whose keyframes only differ by name
+    c.mileFlip = !c.mileFlip;
+    const bigK = c.mileFlip ? 'kvx-combo-big' : 'kvx-combo-big-b', mileK = c.mileFlip ? 'kvx-combo-mile' : 'kvx-combo-mile-b';
+    b.em.classList.remove('kvx-combo-big', 'kvx-combo-big-b'); b.el.classList.remove('kvx-combo-mile', 'kvx-combo-mile-b');
+    b.em.classList.add(bigK); b.el.classList.add(mileK);
+    setTimeout(() => { b.em.classList.remove(bigK); b.el.classList.remove(mileK); }, 1100);
     const n = COMBO_CONFETTI[lvl], reach = 60 + lvl * 18;
     for (let i = 0; i < n; i++) {
       const p = document.createElement('span'); p.className = 'kvx-combo-conf kvx-combo-conf' + (i % 3);
@@ -5453,6 +5785,18 @@
       b.sparks.appendChild(p);
       setTimeout(() => { if (p.parentNode) p.remove(); }, 1100);
     }
+  }
+  // (1.2.4) Visual updates are batched: many hits inside one frame cost one render per combo, not one per hit.
+  let comboDirty = new Set(), comboRaf = 0;
+  function comboQueueRender(c) {
+    comboDirty.add(c);
+    if (comboRaf) return;
+    const run = () => {
+      comboRaf = 0;
+      const list = Array.from(comboDirty); comboDirty.clear();
+      list.forEach((o) => { if (o.active && o.badge) comboRender(o, true); });
+    };
+    comboRaf = typeof requestAnimationFrame === 'function' ? requestAnimationFrame(run) : setTimeout(run, 16);
   }
   function comboRender(c, bumped) {
     if (!c.badge) return;
@@ -5466,8 +5810,12 @@
     el.style.setProperty('--kvx-fs', (1 + (es - 1) * 0.45).toFixed(3));
     if (c.tier !== tier) { c.tier = tier; comboSparks(c, tier); }
     const left = Math.max(0, cfg.end - (Date.now() - c.last)); // the countdown runs from the arrival of the newest counted person
-    bar.style.animation = 'none'; void bar.offsetWidth; bar.style.animation = 'kvx-combo-bar ' + left + 'ms linear forwards';
-    if (bumped) { x.classList.remove('kvx-combo-pop'); void x.offsetWidth; x.classList.add('kvx-combo-pop'); }
+    // (1.2.4) Restart the countdown bar and the count pop WITHOUT forcing layout. The old `animation = 'none'; void el.offsetWidth`
+    // pattern made the browser lay out the whole 500-row feed on every emote hit (about half of all CPU at 300 msgs/s). Instead
+    // alternate between two identically defined keyframes (kvx-combo-bar / -b, kvx-combo-pop / -b): a changed animation-name restarts it.
+    c.barFlip = !c.barFlip;
+    bar.style.animation = 'kvx-combo-bar' + (c.barFlip ? '-b ' : ' ') + left + 'ms linear forwards';
+    if (bumped) { c.popFlip = !c.popFlip; x.classList.remove('kvx-combo-pop', 'kvx-combo-pop-b'); x.classList.add(c.popFlip ? 'kvx-combo-pop' : 'kvx-combo-pop-b'); }
     let hit = -1;
     while (c.mile < COMBO_MILES.length && c.count >= COMBO_MILES[c.mile]) { hit = c.mile; c.mile += 1; }
     if (hit >= 0) comboMilestone(c, hit);
@@ -5475,22 +5823,33 @@
   function comboStart(c) {
     let last = 0; c.events.forEach((t) => { if (t > last) last = t; });
     c.active = true; c.users = new Set(c.events.keys()); c.count = c.users.size; c.last = last || Date.now(); c.events.clear(); c.mile = 0; c.tier = 0;
-    // at most COMBO_MAX_BADGES at once: the combo that has been quiet longest leaves first
-    const live = Array.from(comboMap.values()).filter((o) => o !== c && o.active && o.badge);
-    while (live.length >= COMBO_MAX_BADGES) { live.sort((a, b) => a.last - b.last); comboEnd(live.shift(), true); }
+    // one combo on screen at a time: while another is running, this one waits and keeps counting
+    if (Array.from(comboMap.values()).some((o) => o !== c && o.active)) { c.active = false; c.waiting = true; return; }
+    comboShow(c);
+  }
+  function comboShow(c) {
+    c.active = true; c.waiting = false;
+    if (comboStack) comboStack.textContent = ''; // drop a badge that is still fading out
     c.badge = comboBadge(c);
     if (c.badge) { c.badge.el.classList.add('kvx-combo-in'); comboRender(c, false); }
     if (!comboTimer) comboTimer = setInterval(comboTick, 250);
   }
+  // The running combo ended: show the biggest waiting one that is still being spammed.
+  function comboNext() {
+    const end = comboCfg().end, now = Date.now();
+    const next = Array.from(comboMap.values()).filter((o) => o.waiting && now - o.last < end).sort((a, b) => b.count - a.count)[0];
+    if (next) comboShow(next);
+  }
   function comboEnd(c, quick) {
     c.active = false;
     const b = c.badge; c.badge = null;
-    if (!quick) comboFeedRow(c); // a finished combo leaves one row in the feed (not when evicted by a newer combo)
+    if (!quick) comboFeedRow(c); // a finished combo leaves one row in the feed
     comboMap.delete(c.name);
-    if (!b) return;
+    if (!b) { comboNext(); return; }
     b.el.classList.add(quick ? 'kvx-combo-gone' : 'kvx-combo-out');
     b.bar.style.animation = 'none';
     setTimeout(() => { if (b.el.parentNode) b.el.remove(); }, quick ? 250 : 900);
+    comboNext();
   }
   // (1.1.0) A finished combo leaves one row in the combined feed: the emote,
   // its name and the final count. It is a system row, not a message: it is never
@@ -5519,13 +5878,14 @@
     if (!cfg.on || !feedEl) { comboReset(); return; }
     comboMap.forEach((c) => {
       if (c.active) { if (now - c.last >= cfg.end) comboEnd(c, false); }
+      else if (c.waiting) { if (now - c.last >= cfg.end) comboMap.delete(c.name); }
       else { for (const [u, t] of c.events) if (now - t >= cfg.win + COMBO_SLACK) c.events.delete(u); if (!c.events.size) comboMap.delete(c.name); }
     });
     if (!comboMap.size && comboTimer) { clearInterval(comboTimer); comboTimer = 0; }
   }
   function comboReset() {
     if (comboTimer) { clearInterval(comboTimer); comboTimer = 0; }
-    comboMap = new Map();
+    comboMap = new Map(); comboDirty.clear();
     if (comboStack) { comboStack.remove(); comboStack = null; }
   }
   // One person sent one emote. `at` is when the message ARRIVED (a late scan must not push it later).
@@ -5537,11 +5897,11 @@
     let c = comboMap.get(name);
     if (!c) { c = { name, url: url || '', events: new Map(), active: false, users: null, count: 0, last: 0, badge: null, mile: 0, tier: 0 }; comboMap.set(name, c); }
     if (url && (!c.url || /7tv/.test(url))) c.url = url;
-    if (c.active) {
+    if (c.active || c.waiting) {
       if (c.users.has(user)) return; // already counted in this combo: neither raises the counter nor extends it
       if (now - at >= cfg.end + COMBO_SLACK) return;
       c.users.add(user); c.count += 1; if (at > c.last) c.last = at;
-      comboRender(c, true);
+      if (c.active) comboQueueRender(c); // (1.2.4) at most one visual update per combo per frame; count and last are already current
       return;
     }
     c.events.set(user, Math.max(at, c.events.get(user) || 0));
@@ -5621,7 +5981,7 @@
   function unmountFeed() {
     if (feedResize) { try { feedResize.disconnect(); } catch (_) { /* ignore */ } feedResize = null; }
     if (feedIO) { try { feedIO.disconnect(); } catch (_) { /* ignore */ } feedIO = null; }
-    feedPending = [];
+    feedPending = []; blankRecoveryPending = null; feedPaused = false; feedTwitchIds.clear();
     window.removeEventListener('pointerup', feedPointerUp, true);
     window.removeEventListener('wheel', feedWindowWheel, true); // (1.2.2) the scroll-up safety net goes away with the feed
     window.removeEventListener('keydown', feedKeyUp);
@@ -5642,7 +6002,7 @@
     if (!root || !root.parentElement) return false;
     if (feedEl && feedEl.isConnected && feedRoot === root) return true;
     unmountFeed();
-    feedRoot = root; feedParent = root.parentElement; feedStart = Date.now(); feedPinned = true; feedUnread = 0;
+    feedRoot = root; feedParent = root.parentElement; feedStart = Date.now(); feedPinned = true; feedPaused = false; feedUnread = 0;
     feedEl = document.createElement('div'); feedEl.id = 'kvx-feed'; feedEl.tabIndex = 0; feedEl.setAttribute('role', 'log'); feedEl.setAttribute('aria-label', 'Combined Kick and Twitch chat');
     if (S.chat.twitchColorblind) feedEl.classList.add('kvx-cb');
     feedStatusEl = document.createElement('div'); feedStatusEl.className = 'kvx-feed-status';
@@ -5663,7 +6023,7 @@
     modLogEl = document.createElement('div'); modLogEl.className = 'kvx-feed-mod'; modLogEl.style.display = 'none';
     feedList = document.createElement('div'); feedList.className = 'kvx-feed-list';
     feedPill = document.createElement('button'); feedPill.type = 'button'; feedPill.id = 'kvx-feed-pill'; feedPill.style.display = 'none';
-    feedPill.addEventListener('click', () => { feedPinned = true; feedFlush(); });
+    feedPill.addEventListener('click', () => { feedResume(); });
     feedPill.addEventListener('wheel', (e) => { if (e.deltaY < 0) feedUserUp(); }, { passive: true }); // the pill sits outside the feed: wheel over it must unpin too
     feedEl.append(feedStatusEl, feedEditEl, feedDiagEl, modLogEl, feedList);
     feedLastTop = 0; feedDragging = false; feedHover = false;
@@ -5686,8 +6046,8 @@
       // paused. An upward scroll can never re-pin now; a layout change
       // (trim / late emote / reflow) that moves the top up cannot re-pin
       // either, because it did not move down.
-      if (movedDown && feedBottomGap() < 30) { if (!feedPinned) { feedPinned = true; feedUnread = 0; feedQueueFlush(); } }
-      else if (feedDragging && movedUp) feedUserUp();
+      // (1.2.4) hard pause: reaching the bottom no longer resumes. Only the pill or the L key does (feedResume).
+      if (feedDragging && movedUp) feedUserUp();
     }, { passive: true });
     feedEl.addEventListener('click', onFeedClick, true);
     feedObserve();
@@ -5759,7 +6119,7 @@
     if (mounted) feedBlankGuard(); // blank-window recovery, once a second (runs pinned and unpinned; no-op without layout)
     if (mounted) repeatSweep(); // (1.2.1) close repeat groups past their open window
     // Kick's own (hidden) list must stay at the bottom or it stops rendering new messages and the feed would only get Twitch rows
-    if (mounted && feedRoot && feedPinned && feedRoot.scrollHeight - feedRoot.scrollTop - feedRoot.clientHeight > 150) feedRoot.scrollTop = feedRoot.scrollHeight;
+    if (mounted && feedRoot && feedRoot.scrollHeight - feedRoot.scrollTop - feedRoot.clientHeight > 150) feedRoot.scrollTop = feedRoot.scrollHeight;
     for (let i = feedEntries.length - 1, n = 0; i >= 0 && n < 40; i--, n++) { const e = feedEntries[i]; if (e.kind === 'kick' && Date.now() - e.t < 15000) kickResync(e); }
   }
   function mergedHandleStatus(msg) {

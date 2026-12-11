@@ -252,13 +252,17 @@
 .kvx-combo-ring { position: absolute; inset: 0; border-radius: 50%; border: 2px solid var(--kvx-cc); box-shadow: 0 0 12px var(--kvx-cg), inset 0 0 12px var(--kvx-cg); animation: kvx-combo-glow 1s ease-in-out infinite; }
 .kvx-combo-burst { position: absolute; inset: 0; border-radius: 50%; border: 3px solid var(--kvx-cc); opacity: 0; animation: kvx-combo-burst .7s ease-out 1; }
 .kvx-combo-burst::after { content: ""; position: absolute; inset: -3px; border-radius: 50%; border: 2px solid var(--kvx-cc); opacity: 0; }
-.kvx-combo-big .kvx-combo-burst { border-width: 4px; animation: kvx-combo-bigburst .95s ease-out 1; }
+.kvx-combo-big .kvx-combo-burst { border-width: 2px; animation: kvx-combo-bigburst .95s ease-out 1; }
 .kvx-combo-big .kvx-combo-burst::after { animation: kvx-combo-bigburst .95s ease-out .14s 1 backwards; }
+.kvx-combo-big-b .kvx-combo-burst { border-width: 2px; animation: kvx-combo-bigburst-b .95s ease-out 1; } /* (1.2.4) -b twins: alternating names restart without a forced reflow */
+.kvx-combo-big-b .kvx-combo-burst::after { animation: kvx-combo-bigburst-b .95s ease-out .14s 1 backwards; }
 .kvx-combo-x { min-width: 2.4em; text-align: left; letter-spacing: .01em; font-size: calc(1em * var(--kvx-fs)); text-shadow: 0 0 8px var(--kvx-cg), 0 1px 2px #000; font-variant-numeric: tabular-nums; transition: font-size .4s cubic-bezier(.2, 1.4, .4, 1); }
 .kvx-combo-x.kvx-combo-pop { animation: kvx-combo-pop .32s cubic-bezier(.2, 1.6, .4, 1); }
+.kvx-combo-x.kvx-combo-pop-b { animation: kvx-combo-pop-b .32s cubic-bezier(.2, 1.6, .4, 1); } /* (1.2.4) twin of -pop: alternating names restarts the animation without a forced reflow */
 .kvx-combo-bar { position: absolute; left: 12px; right: 12px; bottom: 4px; height: 3px; border-radius: 2px; background: var(--kvx-cc); transform-origin: 0 50%; opacity: .85; }
 .kvx-combo-in { animation: kvx-combo-in .45s cubic-bezier(.2, 1.5, .4, 1); }
 .kvx-combo-mile { animation: kvx-combo-mile .9s cubic-bezier(.2, 1.4, .4, 1); }
+.kvx-combo-mile-b { animation: kvx-combo-mile-b .9s cubic-bezier(.2, 1.4, .4, 1); }
 .kvx-combo-out { animation: kvx-combo-out .8s ease-in forwards; }
 .kvx-combo-gone { animation: kvx-combo-out .22s ease-in forwards; }
 .kvx-combo-out .kvx-combo-ring, .kvx-combo-gone .kvx-combo-ring { animation: none; opacity: .4; }
@@ -271,17 +275,21 @@
 .kvx-combo-conf2 { background: #ffd23f; }
 @keyframes kvx-combo-in { 0% { transform: scale(.3); opacity: 0; } 60% { transform: scale(1.14); opacity: 1; } 100% { transform: scale(1); } }
 @keyframes kvx-combo-mile { 0% { transform: scale(1); } 30% { transform: scale(1.18); box-shadow: 0 0 34px var(--kvx-cc), 0 0 8px #fff, 0 4px 14px rgba(0, 0, 0, .5); } 100% { transform: scale(1); } }
+@keyframes kvx-combo-mile-b { 0% { transform: scale(1); } 30% { transform: scale(1.18); box-shadow: 0 0 34px var(--kvx-cc), 0 0 8px #fff, 0 4px 14px rgba(0, 0, 0, .5); } 100% { transform: scale(1); } }
 @keyframes kvx-combo-out { 0% { opacity: 1; transform: scale(1); } 30% { opacity: 1; } 100% { opacity: 0; transform: translateY(-8px) scale(.92); } }
 @keyframes kvx-combo-pop { 0% { transform: scale(1); } 40% { transform: scale(1.45); color: var(--kvx-cc); } 100% { transform: scale(1); } }
+@keyframes kvx-combo-pop-b { 0% { transform: scale(1); } 40% { transform: scale(1.45); color: var(--kvx-cc); } 100% { transform: scale(1); } }
 @keyframes kvx-combo-glow { 0%, 100% { opacity: .6; transform: scale(.96); } 50% { opacity: 1; transform: scale(1.06); } }
-@keyframes kvx-combo-burst { 0% { opacity: .9; transform: scale(.8); } 100% { opacity: 0; transform: scale(2.2); } }
-@keyframes kvx-combo-bigburst { 0% { opacity: 1; transform: scale(.7); } 100% { opacity: 0; transform: scale(var(--kvx-bl)); } }
+@keyframes kvx-combo-burst { 0% { opacity: .4; transform: scale(.8); } 100% { opacity: 0; transform: scale(1.35); } }
+@keyframes kvx-combo-bigburst { 0% { opacity: .45; transform: scale(.7); } 100% { opacity: 0; transform: scale(1.45); } }
+@keyframes kvx-combo-bigburst-b { 0% { opacity: .45; transform: scale(.7); } 100% { opacity: 0; transform: scale(1.45); } }
 @keyframes kvx-combo-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-2px); } }
 @keyframes kvx-combo-bar { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+@keyframes kvx-combo-bar-b { from { transform: scaleX(1); } to { transform: scaleX(0); } }
 @keyframes kvx-combo-spark { 0% { opacity: 0; transform: rotate(var(--a)) translateX(calc(20px * var(--kvx-es))) scale(1); } 20% { opacity: 1; } 100% { opacity: 0; transform: rotate(var(--a)) translateX(calc(46px * var(--kvx-es))) scale(.25); } }
 @keyframes kvx-combo-conf { 0% { opacity: 1; transform: translate(0, 0) rotate(0) scale(1); } 100% { opacity: 0; transform: translate(var(--dx), calc(var(--dy) + 26px)) rotate(var(--rot)) scale(.5); } }
 @media (prefers-reduced-motion: reduce) {
-  .kvx-combo-in, .kvx-combo-mile, .kvx-combo-ring, .kvx-combo-burst, .kvx-combo-emote img, .kvx-combo-x.kvx-combo-pop, .kvx-combo-big .kvx-combo-burst, .kvx-combo-big .kvx-combo-burst::after { animation: none !important; }
+  .kvx-combo-in, .kvx-combo-mile, .kvx-combo-ring, .kvx-combo-burst, .kvx-combo-emote img, .kvx-combo-x.kvx-combo-pop, .kvx-combo-x.kvx-combo-pop-b, .kvx-combo-big .kvx-combo-burst, .kvx-combo-big .kvx-combo-burst::after, .kvx-combo-mile-b, .kvx-combo-big-b .kvx-combo-burst, .kvx-combo-big-b .kvx-combo-burst::after { animation: none !important; }
   #kvx-feed .kvx-feed-status .kvx-fs-mod-btn.kvx-mod-pulse { animation: none !important; }
   .kvx-combo-burst, .kvx-combo-spark, .kvx-combo-conf { display: none !important; }
   .kvx-combo-emote, .kvx-combo-emote img, .kvx-combo-x { transition: none; }
@@ -345,3 +353,6 @@
 #kvx-feed .kvx-feed-status.kvx-fs-editor input { flex: 1 1 110px; min-width: 90px; font: inherit; color: #efeff1; background: #0e0e10; border: 1px solid #53535f; border-radius: 4px; padding: 2px 6px; }
 #kvx-feed .kvx-feed-status.kvx-fs-editor button:nth-of-type(n+2) { background: #3a3a44; }
 #kvx-feed .kvx-feed-status .kvx-fs-msg { color: #ffb3a7; white-space: normal; }
+
+/* one thin ring per burst: no second echo ring */
+.kvx-combo-burst::after { display: none; }

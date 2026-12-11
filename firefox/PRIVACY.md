@@ -1,6 +1,6 @@
 # Privacy Policy — Kick Companion
 
-Last updated: 9 December 2026
+Last updated: 11 December 2026
 
 Kick Companion is a browser extension that improves watching streams on
 kick.com. It has no account, no developer server, no analytics, no tracking
@@ -56,6 +56,10 @@ the extension connects anonymously to Twitch chat
 (`irc-ws.chat.twitch.tv`) and fetches public badges and emotes from Twitch,
 7TV, BTTV and FFZ. No Twitch account or login is used, and no personal
 information is sent.
+
+**Welcome page.** The example chat on the welcome page loads a few public
+emotes from 7TV, BTTV and FFZ when the page is open. No account or personal
+information is sent; those services see an ordinary web request.
 
 ## What is never collected
 

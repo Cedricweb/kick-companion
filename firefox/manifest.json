@@ -1,8 +1,8 @@
 {
   "manifest_version": 2,
   "name": "Kick Companion",
-  "version": "1.2.3",
-  "description": "Kick chat and Twitch chat in one feed — unified 7TV, BTTV and FFZ emotes, live AI chat summaries, tap-to-translate, and a cleaner Kick player. Free.",
+  "version": "1.2.4",
+  "description": "Kick chat and Twitch chat in one feed \u2014 unified 7TV, BTTV and FFZ emotes, live AI chat summaries, tap-to-translate, and a cleaner Kick player. Free.",
   "browser_specific_settings": {
     "gecko": {
       "id": "{c032e503-242e-4bd4-87b4-72e95db27182}",

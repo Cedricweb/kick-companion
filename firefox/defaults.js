@@ -35,7 +35,7 @@ const KVX_DEFAULTS = {
     moderationLog: true // (1.2.3) deletes/timeouts/bans leave the feed and are logged in the moderation modal
   },
   combo: {
-    enabled: true
+    enabled: false // (1.2.5) off by default: the combo badge is the heaviest feature in very fast chat; turn on in Options
   },
   deletedMessages: {
     enabled: true,

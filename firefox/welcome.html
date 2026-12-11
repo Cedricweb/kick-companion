@@ -219,6 +219,76 @@
         *{ transition:none !important; animation:none !important; }
         .feat:hover{ transform:none; }
       }
+      [hidden]{ display:none !important; }
+      .tabs{ display:flex; gap:8px; margin:24px 0; }
+      .tabs button{ flex:1; display:flex; align-items:center; justify-content:center; gap:14px; padding:12px 18px; background:var(--panel); border:1px solid var(--line-soft); border-radius:var(--radius); color:var(--text); font-family:inherit; font-size:1.05rem; font-weight:800; cursor:pointer; transition:transform .22s ease, background-color .22s ease, border-color .22s ease; }
+      .tabs button:hover{ transform:translate(3px,-3px); background:var(--panel2); border-color:var(--green-deep); }
+      .tabs button[aria-selected="true"]{ background:var(--panel2); border-color:var(--green-deep); }
+      .tabs .ic{ display:flex; align-items:center; justify-content:center; width:40px; height:40px; border-radius:8px; background:#1d2618; color:var(--green); font-size:1.2rem; }
+      .tabs button:hover .ic, .tabs button[aria-selected="true"] .ic{ background:#26331f; }
+      @media (prefers-reduced-motion:reduce){ .tabs button:hover{ transform:none; } }
+      .old{ margin-top:24px; }
+      .old summary{ cursor:pointer; font-weight:800; }
+      .mx{ margin-top:24px; text-align:left; }
+      .mx-src{ display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+      .mx-box{ position:relative; min-width:0; border:1px solid #2a3128; border-radius:14px; background:#141912; }
+      .mx-box.k{ border-top:3px solid #53fc18; } .mx-box.t{ border-top:3px solid #9147ff; }
+      .mx-h{ display:flex; align-items:center; gap:7px; padding:8px 12px; font-size:.8rem; font-weight:800; }
+      .mx-mini, .mx-feed{ display:flex; flex-direction:column; justify-content:flex-end; overflow:hidden; }
+      .mx-mini{ height:66px; font-size:.8rem; }
+      .mx-feed{ height:204px; }
+      .mx-row{ display:flex; flex-shrink:0; align-items:center; gap:8px; height:34px; padding:0 12px; white-space:nowrap; overflow:hidden; border-left:3px solid transparent; animation:mx-in .35s ease-out; }
+      .mx-mini .mx-row{ height:22px; }
+      .mx-row b{ color:#53fc18; } .mx-row.t b{ color:#b58cff; }
+      .mx-row span:last-child{ overflow:hidden; text-overflow:ellipsis; }
+      .mx-row.first{ border-left-color:#53fc18; background:#1d3014; }
+      button.mx-row{ width:100%; border-width:0 0 0 3px; border-style:solid; border-color:transparent; background:none; color:inherit; font:inherit; cursor:pointer; }
+      .mx-tag{ flex-shrink:0; padding:1px 7px; border-radius:99px; background:#26331f; color:#b9f7a3; font-size:.7rem; font-weight:800; }
+      .mx-join{ display:flex; justify-content:space-around; height:30px; }
+      .mx-join i{ width:3px; background:linear-gradient(#53fc18,transparent); transform:skewX(40deg); animation:mx-flow 1s ease-in-out infinite; }
+      .mx-join i+i{ background:linear-gradient(#9147ff,transparent); transform:skewX(-40deg); }
+      .mx-combo{ position:absolute; right:10px; top:38px; padding:6px 14px; border:2px solid #ffd23f; border-radius:12px; background:#0b0e0a; color:#ffd23f; font-size:1.2rem; font-weight:900; }
+      .mx-em{ height:24px; vertical-align:middle; margin:0 2px; }
+      .mx-mini .mx-em{ height:18px; }
+      .mx-combo{ display:flex; align-items:center; gap:8px; }
+      .mx-combo .mx-em{ height:44px; }
+      @keyframes mx-in{ from{ opacity:0; transform:translateY(12px); } }
+      @keyframes mx-flow{ 50%{ opacity:.3; } }
+      @media (prefers-reduced-motion:reduce){ .mx-row, .mx-join i{ animation:none; } }
+      /* wide layout: one shared width, roomy gaps, 12-message chat */
+      .wrap{ max-width:1440px; padding:20px 32px 40px; }
+      .hero, .tabs, #pane-feat, #pane-new, footer{ width:100%; max-width:1360px; margin-left:auto; margin-right:auto; }
+      .tabs{ gap:24px; margin-top:28px; margin-bottom:28px; }
+      .hero .bubbles, #pane-feat section h2, #pane-feat section .sub{ display:none; }
+      #pane-feat section{ display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:24px; margin:28px 0 0; }
+      #pane-feat .feat{ max-width:none; margin:0; padding:22px 24px; }
+      footer{ margin-top:40px; }
+      .mx-feed{ height:408px; }
+      @media (min-width:1000px){
+        #pane-feat{ display:grid; grid-template-columns:minmax(0,5fr) minmax(0,7fr); gap:32px; align-items:start; }
+        #pane-feat section{ grid-template-columns:1fr 1fr; margin:0; }
+        #pane-feat section .feat:nth-child(5){ grid-column:1/-1; }
+        .col-left .mx{ margin:0; }
+        .mx-src{ gap:20px; }
+      }
+      .tabs{ justify-content:center; gap:14px; }
+      .tabs button{ flex:0 1 200px; gap:10px; padding:8px 14px; font-size:.95rem; }
+      .tabs .ic{ width:30px; height:30px; font-size:1rem; }
+      .tabrow{ display:flex; flex-wrap:wrap; justify-content:center; align-items:center; gap:18px; margin:28px 0; }
+      .tabrow .tabs{ width:auto; margin:0; }
+      .tabrow .tabs button{ flex:0 0 auto; }
+      .setup{ position:relative; display:flex; align-items:center; gap:10px; padding:8px 18px 8px 14px; background:var(--panel); border:1px solid var(--green-deep); border-radius:var(--radius); color:var(--text); font-family:inherit; font-size:.95rem; font-weight:800; cursor:pointer; animation:setup-hop 2.4s ease-in-out infinite, setup-glow 2.4s ease-in-out infinite; }
+      .setup:hover{ animation:none; background:var(--panel2); transform:translate(3px,-3px); box-shadow:0 0 22px rgba(83,252,24,.45); }
+      .setup:active{ transform:scale(.95); }
+      .setup .gear{ display:flex; align-items:center; justify-content:center; width:30px; height:30px; border-radius:8px; background:#1d2618; color:var(--green); font-size:1.2rem; }
+      .setup .gear b{ display:inline-block; line-height:1; animation:setup-spin 3s linear infinite; }
+      .setup i{ position:absolute; left:50%; top:50%; width:8px; height:8px; border-radius:2px; pointer-events:none; animation:setup-pop .6s ease-out forwards; }
+      @keyframes setup-glow{ 50%{ box-shadow:0 0 16px rgba(83,252,24,.35); } }
+      @keyframes setup-hop{ 0%,70%,100%{ transform:none; } 76%{ transform:translateY(-7px) rotate(-3deg); } 84%{ transform:translateY(0) rotate(3deg); } 90%{ transform:translateY(-3px); } }
+      @keyframes setup-spin{ to{ transform:rotate(360deg); } }
+      @keyframes setup-pop{ to{ transform:translate(var(--x),var(--y)) rotate(260deg); opacity:0; } }
+      @media (prefers-reduced-motion:reduce){ .setup, .setup:hover, .setup .gear b{ animation:none; transform:none; } }
+      footer .links{ grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); }
     </style>
   </head>
   <body>
@@ -239,19 +309,22 @@
         <span class="pill"><span class="dot"></span> Kick Companion is installed</span>
 
         <h1>Your Kick chat just got a <span class="pur">Twitch</span> <span class="grn">upgrade.</span></h1>
-        <p class="lede">Kick Companion puts <strong>Kick chat and Twitch chat in one feed</strong>. You watch the stream on Kick. You read both chats in one place. No second tab. No Twitch account needed.</p>
-        <p class="example">Say you are watching <strong>a streamer</strong> on Kick — you get their Kick chat and their Twitch chat together, in one feed.</p>
+        <p class="lede"><strong>Kick chat and Twitch chat in one feed.</strong> No second tab, no Twitch account.</p>
       </div>
 
-      <!-- Mock combined feed — small preview, 4 rows -->
-      <div class="feed" role="img" aria-label="Small example of the combined feed: one Kick message marked with the green Kick logo, one Twitch message marked with the Twitch logo, one first-time Twitch chatter highlighted in green, and one emote combo row.">
-        <div class="feed-head"><span>COMBINED CHAT</span><span class="live">LIVE</span></div>
-        <div class="row kick"><span class="plat" aria-hidden="true"><svg viewBox="0 0 198 224"><path d="M2 0 L71 0 L71 56 L101 56 L101 25 L126 25 L126 0 L195 0 L195 72 L171 72 L171 98 L146 98 L146 124 L171 124 L171 150 L195 150 L195 223 L126 223 L126 198 L101 198 L101 167 L71 167 L71 223 L2 223 Z" fill="#53fc18"/></svg></span><span class="name">streamfan</span><span class="msg">lets gooo, big game today</span></div>
-        <div class="row twitch"><span class="plat" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M11.571 4.714h1.715v5.143H11.57zm4.715 0H18v5.143h-1.714zM6 0L1.714 4.286v15.428h5.143V24l4.286-4.286h3.428L22.286 12V0zm14.571 11.143l-3.428 3.428h-3.429l-3 3v-3H6.857V1.714h13.714z" fill="#9147ff"/></svg></span><span class="name">nightowl</span><span class="msg">that last play was crazy <span class="emote">LUL</span></span></div>
-        <div class="row twitch newbie"><span class="plat" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M11.571 4.714h1.715v5.143H11.57zm4.715 0H18v5.143h-1.714zM6 0L1.714 4.286v15.428h5.143V24l4.286-4.286h3.428L22.286 12V0zm14.571 11.143l-3.428 3.428h-3.429l-3 3v-3H6.857V1.714h13.714z" fill="#9147ff"/></svg></span><span class="name">newfriend</span><span class="msg">hi everyone, first time here!</span></div>
-        <div class="row combo"><span class="msg">Emote combo <span class="emote">KEKW</span> ×24 and still going!</span></div>
+      <div class="tabrow"><nav class="tabs" role="tablist"><button type="button" role="tab" id="tab-new" aria-controls="pane-new"><span class="ic" aria-hidden="true">&#10022;</span>What&rsquo;s new</button><button type="button" role="tab" id="tab-feat" aria-controls="pane-feat"><span class="ic" aria-hidden="true">&#9733;</span>Features</button></nav><button type="button" class="setup" id="openSettings"><span class="gear" aria-hidden="true"><b>&#9881;&#65038;</b></span>Set it up!<span aria-hidden="true">&#10024;</span></button></div>
+<div id="pane-feat" role="tabpanel" aria-labelledby="tab-feat">
+<div class="col-left">
+      <!-- Animated example: two chats merging into one -->
+      <div class="mx" id="mx" role="group" aria-label="Animated example: Kick chat and Twitch chat merge into one feed, with translation, a first-time chatter highlight and an emote combo.">
+        <div class="mx-src">
+          <div class="mx-box k"><div class="mx-h"><span class="plat" aria-hidden="true"><svg viewBox="0 0 198 224"><path d="M2 0 L71 0 L71 56 L101 56 L101 25 L126 25 L126 0 L195 0 L195 72 L171 72 L171 98 L146 98 L146 124 L171 124 L171 150 L195 150 L195 223 L126 223 L126 198 L101 198 L101 167 L71 167 L71 223 L2 223 Z" fill="#53fc18"/></svg></span> Kick chat</div><div class="mx-mini" id="mxK"></div></div>
+          <div class="mx-box t"><div class="mx-h"><span class="plat" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M11.571 4.714h1.715v5.143H11.57zm4.715 0H18v5.143h-1.714zM6 0L1.714 4.286v15.428h5.143V24l4.286-4.286h3.428L22.286 12V0zm14.571 11.143l-3.428 3.428h-3.429l-3 3v-3H6.857V1.714h13.714z" fill="#9147ff"/></svg></span> Twitch chat</div><div class="mx-mini" id="mxT"></div></div>
+        </div>
+        <div class="mx-join" aria-hidden="true"><i></i><i></i></div>
+        <div class="mx-box all"><div class="mx-h">One combined feed</div><div class="mx-feed" id="mxF"></div><div class="mx-combo" id="mxC" hidden></div></div>
       </div>
-      <p class="feed-cap">Both chats, one feed. That is it.</p>
+      <p class="feed-cap">Both chats, one feed. Tap a message marked Translate to read it in English.</p>
 
       <!-- Big turn-on button -->
       <div class="cta">
@@ -265,7 +338,90 @@
       </div>
 
 
-      <!-- ================= WHAT'S NEW IN 1.2.3 ================= -->
+      </div>
+      <!-- ================= FEATURES ================= -->
+      <section aria-labelledby="feat-h">
+        <h2 id="feat-h">What you get</h2>
+        <p class="sub">Everything is simple. Most of it works on its own — you do not have to set anything up.</p>
+
+        <div class="feat">
+          <div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#53fc18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="13" rx="3"/><path d="M8 21h8M9 10h.01M12.5 10h.01M16 10h.01M9.5 13.5c.8.7 1.6 1 2.5 1s1.7-.3 2.5-1"/></svg></div>
+          <div>
+            <h3>All the emotes, in both chats</h3>
+            <p>Emotes from <strong>7TV, BTTV and FFZ</strong> show as pictures in Kick chat and in Twitch chat, the same size in both.</p>
+          </div>
+        </div>
+
+        <div class="feat">
+          <div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#53fc18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h9M8.5 4v2c0 3.5-2 6.5-4 8M6 9.5c.8 2.3 2.6 4.6 5 6"/><path d="M13 20l4.5-9L22 20M14.8 16.5h5.4"/></svg></div>
+          <div>
+            <h3>Tap a message to translate it</h3>
+            <p>A message in a language you do not know turns into English, right there in the chat.</p>
+          </div>
+        </div>
+
+        <div class="feat">
+          <div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#53fc18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 4.6L18.5 9l-4.7 1.4L12 15l-1.8-4.6L5.5 9l4.7-1.4L12 3Z"/><path d="M18.5 15.5l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8.8-2Z"/></svg></div>
+          <div>
+            <h3>A short summary of the chat</h3>
+            <p>A small bar at the top of the feed tells you, in 3–6 sentences, <strong>what chat is talking about and how it feels</strong>, refreshed every 2 minutes.</p>
+            <p class="opt"><strong>Good to know:</strong> the summary works with no setup. If you want the smarter AI version, you can add a free Gemini key in Settings later. It is <strong>optional — not required</strong>.</p>
+          </div>
+        </div>
+
+        <div class="feat">
+          <div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#53fc18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21c4 0 7-2.9 7-6.8 0-3-2-5-3.4-6.6C14.2 6 13 4.5 13 2.5c-2.8 1.4-4.4 3.8-4.6 6.3-.1 1 .1 2 .4 2.9-.8-.3-1.5-.9-2.1-1.7C5.6 11.4 5 13 5 14.6 5 18.3 8 21 12 21Z"/></svg></div>
+          <div>
+            <h3>Emote combos</h3>
+            <p>When lots of people send the <strong>same emote at the same time</strong>, a combo starts and grows live in the chat. Off by default; turn it on in Options.</p>
+          </div>
+        </div>
+
+        <div class="feat">
+          <div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#53fc18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.6"/><path d="M5 20c.8-3.4 3.6-5 7-5s6.2 1.6 7 5"/></svg></div>
+          <div>
+            <h3>New people stand out</h3>
+            <p>When someone writes in Twitch chat <strong>for the first time</strong>, their message gets a bright green mark. (Twitch only — Kick does not share that info yet.)</p>
+          </div>
+        </div>
+
+        <div class="feat">
+          <div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#53fc18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10.2 9.3v5.4l4.8-2.7-4.8-2.7Z" fill="#53fc18" stroke="none"/></svg></div>
+          <div>
+            <h3>Small tools for the player</h3>
+            <p>Little helpers for watching: the player <strong>fixes itself if the stream stalls</strong>, and you can take a screenshot of the stream.</p>
+          </div>
+        </div>
+
+        <div class="feat">
+          <div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#53fc18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 17.5 9.5 12 13 15l7-7.5"/><path d="M4 21h16"/></svg></div>
+          <div>
+            <h3>Help, if something breaks</h3>
+            <p>A small report shows, in plain words, if the chat is healthy — connection, messages, and speed.</p>
+          </div>
+        </div>
+      </section>
+
+      </div>
+<div id="pane-new" role="tabpanel" aria-labelledby="tab-new" hidden>
+<!-- ================= WHAT'S NEW IN 1.2.4 ================= -->
+      <section aria-labelledby="new124-h" id="whatsnew124">
+        <h2 id="new124-h">What&rsquo;s new in 1.2.4</h2>
+        <p class="sub">A stability and correctness update for busy combined chats.</p>
+        <div class="feat"><div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#53fc18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5v14M16 5v14"/></svg></div><div><h3>Scrolling up now pauses the chat until you resume</h3><p>Scroll up and the combined feed freezes exactly where you are: nothing shifts, and nothing you are reading gets trimmed away. Scrolling back to the bottom does <strong>not</strong> resume it any more. Press the <strong>&ldquo;Paused &mdash; &darr; Resume (N new)&rdquo;</strong> button, or the <strong>L</strong> key, to jump back to live. New messages are held in the background (up to 5,000) and appear all at once when you resume.</p></div></div>
+        <div class="feat"><div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#53fc18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></svg></div><div><h3>Emote combos are off by default, and much lighter</h3><p>Combos are now off on new installs; turn them on in Options if you like them. Existing settings are kept. Only one combo shows at a time; another that is still going takes over when it ends. When combos are on, their animations no longer slow down a very fast chat, and checking for duplicate Twitch messages is faster, especially while the chat is paused.</p></div></div>
+        <div class="feat"><div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#53fc18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18M3 12h18"/><path d="M5 5l14 14M19 5L5 19"/></svg></div><div><h3>More reliable feed recovery</h3><p>Empty and collapsed feed states are handled more carefully. Recovery is verified before diagnostics report success, and true zero-height rows can trigger a rebuild of both Kick and Twitch rows.</p></div></div>
+        <div class="feat"><div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#53fc18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16M4 12h16M4 19h16"/><path d="M8 3v4M16 10v4M10 17v4"/></svg></div><div><h3>More accurate moderation cleanup</h3><p>Deletes match the original feed message when possible. Ambiguous matches are not guessed, and repeat groups keep the right count when a folded message or the group's first message is deleted.</p></div></div>
+        <div class="feat"><div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#53fc18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 18h16M4 12h11M4 6h7"/><path d="M17 9l3 3-3 3"/></svg></div><div><h3>Faster chronological insertion and better diagnostics</h3><p>Late messages use stable binary search. Diagnostics now show how far late rows move, how old they are, whether moderation matches were ambiguous, and whether repeat groups pass integrity checks.</p></div></div>
+        <div class="feat"><div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#53fc18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5v14M16 5v14"/></svg></div><div><h3>Calmer combo animations</h3><p>The burst rings are thinner, smaller and fainter, and the second echo ring is gone.</p></div></div>
+        <div class="feat"><div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#53fc18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5v14M16 5v14"/></svg></div><div><h3>A new welcome page</h3><p>What&rsquo;s new and Features have their own tabs, older versions fold away, the intro is shorter and wide screens use two columns.</p></div></div>
+        <div class="feat"><div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#53fc18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5v14M16 5v14"/></svg></div><div><h3>A live example chat</h3><p>See Kick and Twitch chat merge into one feed, with 7TV, BTTV and FFZ emotes, translation, first-time chatters and emote combos.</p></div></div>
+        <div class="feat"><div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#53fc18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5v14M16 5v14"/></svg></div><div><h3>Updates open on What&rsquo;s new</h3><p>When an update opens this page, you land on the release notes.</p></div></div>
+        <div class="feat"><div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#53fc18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5v14M16 5v14"/></svg></div><div><h3>A Set it up button</h3><p>Settings are now one click away, right next to the tabs on this page.</p></div></div>
+      </section>
+
+      <details class="old"><summary>Version 1.2.3</summary>
+<!-- ================= WHAT'S NEW IN 1.2.3 ================= -->
       <section aria-labelledby="new123-h" id="whatsnew123">
         <h2 id="new123-h">What&rsquo;s new in 1.2.3</h2>
         <p class="sub">Moderation moves out of the chat, and backups get safer.</p>
@@ -295,7 +451,9 @@
         </div>
       </section>
 
-      <!-- ================= WHAT'S NEW IN 1.2.0 ================= -->
+      </details>
+<details class="old"><summary>Version 1.2.0</summary>
+<!-- ================= WHAT'S NEW IN 1.2.0 ================= -->
       <section aria-labelledby="new-h" id="whatsnew">
         <h2 id="new-h">What&rsquo;s new in 1.2.0</h2>
         <p class="sub">This update makes the chat summary much better, and fixes a few things that were annoying.</p>
@@ -312,7 +470,7 @@
           <div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#53fc18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg></div>
           <div>
             <h3>Scrolling up pauses the chat</h3>
-            <p>Scrolling up now really pauses the feed. A <strong>&ldquo;N new messages&rdquo;</strong> button appears — tap it, or scroll back down to the bottom, to jump back to live.</p>
+            <p>Scrolling up now really pauses the feed. A <strong>&ldquo;N new messages&rdquo;</strong> button appears — tap it to jump back to live. (From 1.2.4 the chat stays paused until you press that button or the L key; see above.)</p>
           </div>
         </div>
 
@@ -357,80 +515,15 @@
         </div>
       </section>
 
-      <!-- ================= FEATURES ================= -->
-      <section aria-labelledby="feat-h">
-        <h2 id="feat-h">What you get</h2>
-        <p class="sub">Everything is simple. Most of it works on its own — you do not have to set anything up.</p>
-
-        <div class="feat">
-          <div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#53fc18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="13" rx="3"/><path d="M8 21h8M9 10h.01M12.5 10h.01M16 10h.01M9.5 13.5c.8.7 1.6 1 2.5 1s1.7-.3 2.5-1"/></svg></div>
-          <div>
-            <h3>All the emotes, in both chats</h3>
-            <p>Emotes from <strong>7TV, BTTV and FFZ</strong> show as pictures in Kick chat and in Twitch chat, the same size in both.</p>
-          </div>
-        </div>
-
-        <div class="feat">
-          <div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#53fc18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h9M8.5 4v2c0 3.5-2 6.5-4 8M6 9.5c.8 2.3 2.6 4.6 5 6"/><path d="M13 20l4.5-9L22 20M14.8 16.5h5.4"/></svg></div>
-          <div>
-            <h3>Tap a message to translate it</h3>
-            <p>A message in a language you do not know turns into English, right there in the chat.</p>
-          </div>
-        </div>
-
-        <div class="feat">
-          <div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#53fc18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 4.6L18.5 9l-4.7 1.4L12 15l-1.8-4.6L5.5 9l4.7-1.4L12 3Z"/><path d="M18.5 15.5l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8.8-2Z"/></svg></div>
-          <div>
-            <h3>A short summary of the chat</h3>
-            <p>A small bar at the top of the feed tells you, in 3–6 sentences, <strong>what chat is talking about and how it feels</strong>, refreshed every 2 minutes.</p>
-            <p class="opt"><strong>Good to know:</strong> the summary works with no setup. If you want the smarter AI version, you can add a free Gemini key in Settings later. It is <strong>optional — not required</strong>.</p>
-          </div>
-        </div>
-
-        <div class="feat">
-          <div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#53fc18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21c4 0 7-2.9 7-6.8 0-3-2-5-3.4-6.6C14.2 6 13 4.5 13 2.5c-2.8 1.4-4.4 3.8-4.6 6.3-.1 1 .1 2 .4 2.9-.8-.3-1.5-.9-2.1-1.7C5.6 11.4 5 13 5 14.6 5 18.3 8 21 12 21Z"/></svg></div>
-          <div>
-            <h3>Emote combos</h3>
-            <p>When lots of people send the <strong>same emote at the same time</strong>, a combo starts and grows live in the chat.</p>
-          </div>
-        </div>
-
-        <div class="feat">
-          <div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#53fc18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.6"/><path d="M5 20c.8-3.4 3.6-5 7-5s6.2 1.6 7 5"/></svg></div>
-          <div>
-            <h3>New people stand out</h3>
-            <p>When someone writes in Twitch chat <strong>for the first time</strong>, their message gets a bright green mark. (Twitch only — Kick does not share that info yet.)</p>
-          </div>
-        </div>
-
-        <div class="feat">
-          <div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#53fc18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10.2 9.3v5.4l4.8-2.7-4.8-2.7Z" fill="#53fc18" stroke="none"/></svg></div>
-          <div>
-            <h3>Small tools for the player</h3>
-            <p>Little helpers for watching: the player <strong>fixes itself if the stream stalls</strong>, and you can take a screenshot of the stream.</p>
-          </div>
-        </div>
-
-        <div class="feat">
-          <div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#53fc18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 17.5 9.5 12 13 15l7-7.5"/><path d="M4 21h16"/></svg></div>
-          <div>
-            <h3>Help, if something breaks</h3>
-            <p>A small report shows, in plain words, if the chat is healthy — connection, messages, and speed.</p>
-          </div>
-        </div>
-      </section>
-
-      <!-- ================= FOOTER LINKS ================= -->
+      </details>
+</div>
+<!-- ================= FOOTER LINKS ================= -->
       <footer>
         <div class="links">
           <a class="link-card" href="https://kick.com" target="_blank" rel="noopener">
             <span class="t"><svg viewBox="0 0 24 24" fill="none" stroke="#53fc18" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4v16M6 12l8-8M6 12l9 8"/></svg>Open Kick</span>
             <span class="d">Go watch a stream with your new chat.</span>
           </a>
-          <button class="link-card" type="button" id="openSettings">
-            <span class="t"><svg viewBox="0 0 24 24" fill="none" stroke="#53fc18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 3.5v2.6M12 17.9v2.6M3.5 12h2.6M17.9 12h2.6M6 6l1.8 1.8M16.2 16.2 18 18M18 6l-1.8 1.8M7.8 16.2 6 18"/></svg>Open settings</span>
-            <span class="d">All the switches, in one place. Add your Gemini key here, if you want it.</span>
-          </button>
           <a class="link-card" href="https://github.com/Cedricweb/kick-companion" target="_blank" rel="noopener">
             <span class="t"><svg viewBox="0 0 24 24" fill="#53fc18" aria-hidden="true"><path d="M12 2.5a9.5 9.5 0 0 0-3 18.3c.5.1.7-.2.7-.5v-1.7c-2.8.6-3.4-1.2-3.4-1.2-.5-1.2-1.1-1.5-1.1-1.5-.9-.6.1-.6.1-.6 1 .1 1.5 1 1.5 1 .9 1.6 2.4 1.1 3 .9.1-.7.4-1.1.6-1.4-2.2-.2-4.6-1.1-4.6-4.9 0-1.1.4-2 1-2.7-.1-.2-.4-1.2.1-2.6 0 0 .8-.3 2.7 1a9.4 9.4 0 0 1 4.9 0c1.9-1.3 2.7-1 2.7-1 .5 1.4.2 2.4.1 2.6.6.7 1 1.6 1 2.7 0 3.8-2.4 4.7-4.6 4.9.4.3.7.9.7 1.9v2.8c0 .3.2.6.7.5a9.5 9.5 0 0 0-3-18.3Z"/></svg>GitHub</span>
             <span class="d">Report a bug, or look at the code. It is all open.</span>

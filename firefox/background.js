@@ -266,32 +266,34 @@ function addFfz(target, set) {
     if (url.startsWith('https://')) target.set(e.name, { name: e.name, url, animated: !!anim, zw: false, src: 'ffz' });
   });
 }
-async function extraJson(url, allow404) {
-  const r = await fetchWithTimeout(url, { headers: { Accept: 'application/json' } });
+async function extraJson(url, allow404, timeoutMs) {
+  const r = await fetchWithTimeout(url, { headers: { Accept: 'application/json' } }, timeoutMs || 12000);
   if (allow404 && r.status === 404) return null;
   if (!r.ok) throw new Error('HTTP ' + r.status);
   return r.json();
 }
-async function twitchExtraEmotes(userId) {
+async function twitchExtraEmotes(userId, opts) {
+  opts = opts || {}; // (1.2.4) only: job keys to (re)load; timeoutMs: per-request timeout (the background retry is generous because nothing waits on it)
+  const T = opts.timeoutMs || 12000;
   const res = newExtraEmotes();
   const jobs = [
-    ['bttvGlobal', async () => { addBttv(res.bttv.global, await extraJson('https://api.betterttv.net/3/cached/emotes/global')); return true; }],
+    ['bttvGlobal', async () => { addBttv(res.bttv.global, await extraJson('https://api.betterttv.net/3/cached/emotes/global', false, T)); return true; }],
     ['ffzGlobal', async () => {
-      const j = await extraJson('https://api.frankerfacez.com/v1/set/global');
+      const j = await extraJson('https://api.frankerfacez.com/v1/set/global', false, T);
       const ids = (j && j.default_sets) || []; ids.forEach(id => addFfz(res.ffz.global, j.sets && j.sets[id])); return true;
     }]
   ];
   if (userId) {
     jobs.push(['bttvChannel', async () => {
-      const j = await extraJson('https://api.betterttv.net/3/cached/users/twitch/' + encodeURIComponent(userId), true);
+      const j = await extraJson('https://api.betterttv.net/3/cached/users/twitch/' + encodeURIComponent(userId), true, T);
       if (!j) return 'none'; addBttv(res.bttv.channel, j.channelEmotes); addBttv(res.bttv.channel, j.sharedEmotes); return true;
     }]);
     jobs.push(['ffzChannel', async () => {
-      const j = await extraJson('https://api.frankerfacez.com/v1/room/id/' + encodeURIComponent(userId), true);
+      const j = await extraJson('https://api.frankerfacez.com/v1/room/id/' + encodeURIComponent(userId), true, T);
       if (!j) return 'none'; const sid = j.room && j.room.set; if (sid && j.sets) addFfz(res.ffz.channel, j.sets[sid]); return true;
     }]);
   }
-  await Promise.all(jobs.map(async ([key, load]) => {
+  await Promise.all(jobs.filter(([key]) => !opts.only || opts.only.includes(key)).map(async ([key, load]) => {
     try { const r = await load(); res.loaded[key] = r === true || r === 'none'; if (r === 'none') res.loaded[key + 'None'] = true; }
     catch (e) { res.errors.push(key + ': ' + (e.message || String(e))); }
   }));
@@ -347,7 +349,7 @@ function buildParts(text, rawEmotes, sets, userSet, diag, extra) {
 function stopMerged(tabId) {
   const c = mergedTwitch.get(tabId); mergedTwitch.delete(tabId);
   if (!c) return;
-  c.stopped = true; clearTimeout(c.connectTimer); clearTimeout(c.retryTimer); clearTimeout(c.sevenTvTimer);
+  c.stopped = true; clearTimeout(c.connectTimer); clearTimeout(c.retryTimer); clearTimeout(c.sevenTvTimer); clearTimeout(c.extraRetryTimer);
   try { c.ws && c.ws.close(); } catch (_) { /* already closed */ }
 }
 
@@ -414,6 +416,19 @@ async function startMerged(tabId, slug, twitchName) {
     if (!alive()) return;
     st.badgeSets = badges; st.sevenTv = emotes; st.extra = extra;
     sendEmoteMap();
+    // (1.2.4) BTTV/FFZ: one background retry of just the parts that failed (FFZ's API is often slow). Never blocks stage 2 or the chat.
+    if ((extra.errors || []).length) conn.extraRetryTimer = setTimeout(async () => {
+      if (!alive()) return;
+      const map = { bttvGlobal: ['bttv', 'global'], bttvChannel: ['bttv', 'channel'], ffzGlobal: ['ffz', 'global'], ffzChannel: ['ffz', 'channel'] };
+      const failed = (st.extra.errors || []).map((e) => String(e).split(':')[0]).filter((k) => map[k]);
+      if (!failed.length) return;
+      let ne; try { ne = await twitchExtraEmotes(st.userId, { only: failed, timeoutMs: 25000 }); } catch (e) { return; }
+      if (!alive()) return;
+      const cur = st.extra;
+      failed.forEach((k) => { if (ne.loaded[k]) { const [a, b] = map[k]; cur[a][b] = ne[a][b]; cur.loaded[k] = true; if (ne.loaded[k + 'None']) cur.loaded[k + 'None'] = true; } });
+      cur.errors = (cur.errors || []).filter((e) => !failed.includes(String(e).split(':')[0])).concat(ne.errors || []);
+      sendEmoteMap(); report();
+    }, 2500);
   } catch (e) { if (!alive()) return; st.badgeSets.errors.push('loading: ' + ((e && e.message) || e)); }
   report();
 
@@ -832,8 +847,8 @@ function parseMajorMinor(v) {
   if (Number.isNaN(major) || Number.isNaN(minor)) return null;
   return [major, minor];
 }
-function openWelcome() {
-  browser.tabs.create({ url: browser.runtime.getURL('welcome.html') }).catch(() => {});
+function openWelcome(hash) {
+  browser.tabs.create({ url: browser.runtime.getURL('welcome.html') + (hash || '') }).catch(() => {});
 }
 browser.runtime.onInstalled.addListener((details) => {
   if (!details) return;
@@ -843,6 +858,6 @@ browser.runtime.onInstalled.addListener((details) => {
     try { current = browser.runtime.getManifest().version; } catch (_) { /* no manifest in some contexts */ }
     const prev = parseMajorMinor(details.previousVersion);
     const cur = parseMajorMinor(current);
-    if (prev && cur && (cur[0] !== prev[0] || cur[1] !== prev[1])) openWelcome();
+    if (prev && cur && (cur[0] !== prev[0] || cur[1] !== prev[1])) openWelcome('#new');
   }
 });
