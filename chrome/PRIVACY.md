@@ -71,4 +71,4 @@ nothing to the developer — there is no developer server to send it to.
 
 If this policy changes, the updated version will ship with the extension.
 Questions can be sent to the developer through the support link on the
-Firefox Add-ons listing.
+store listing.

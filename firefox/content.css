@@ -28,6 +28,21 @@
   font-size: calc(var(--kvx-fs, 1) * .875rem * .9) !important;
   line-height: 1.35 !important;
 }
+/* (1.2.5) 7TV hides Kick's original text by giving the message span font-size 0 and re-sizing its own render span. The two font-size rules above
+   (font scale / compact) hit that same span with !important, so they gave the original text its size back and every message with text painted twice
+   ("water usage <emote> water usage <emote>"). Keep the original at 0 once 7TV has drawn, and put the scaled size on 7TV's render span instead.
+   Native Kick rows only; rows with a link are left alone. */
+.kvx-fs .kvx-kick-row [data-kvx] span[class*="leading-"][data-seventv-kick-emote-processed]:has(.seventv-kick-emote-render img):not(:has(> a)),
+.kvx-fs .kvx-kick-row span[class*="leading-"][data-seventv-kick-emote-processed]:has(.seventv-kick-emote-render img):not(:has(> a)),
+.kvx-compact .kvx-kick-row span[class*="leading-"][data-seventv-kick-emote-processed]:has(.seventv-kick-emote-render img):not(:has(> a)) {
+  font-size: 0 !important;
+}
+.kvx-fs .kvx-kick-row span[data-seventv-kick-emote-processed]:has(.seventv-kick-emote-render img):not(:has(> a)) > .seventv-kick-emote-render {
+  font-size: calc(var(--kvx-fs, 1) * .875rem) !important;
+}
+.kvx-compact .kvx-kick-row span[data-seventv-kick-emote-processed]:has(.seventv-kick-emote-render img):not(:has(> a)) > .seventv-kick-emote-render {
+  font-size: calc(var(--kvx-fs, 1) * .875rem * .9) !important;
+}
 /* Font ~90%: Twitch rows (built DOM, no explicit font-size of their own, so
    set it here; .kvx-tw-name inherits it, so usernames shrink to ~90% too). */
 .kvx-compact #kvx-feed .kvx-mrow-twitch {
@@ -356,3 +371,6 @@
 
 /* one thin ring per burst: no second echo ring */
 .kvx-combo-burst::after { display: none; }
+
+/* (1.2.5) Kick's original emote, once 7TV has drawn its own copy of it: never painted, whatever the size/display rules above do. */
+.kvx-dup-orig { display: none !important; }

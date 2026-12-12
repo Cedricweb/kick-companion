@@ -49,6 +49,10 @@
   // message content for untouched DOM rows. Mutation records invalidate only
   // the affected row; data-index-only shifts do not require re-extracting text.
   const liveRowCache = new WeakMap();
+  // (1.2.5) Duplicate diagnostics: see dupRowCheck / dupWatchRows. State only; counters live in `counters` (dup:*).
+  const dupSched = new WeakSet();                              // (1.2.5) backlog rows already given the delayed 7TV hide + check
+  const dupSeen = new Map();                                   // fingerprint -> { t, idx } of the last new row with that user+text
+  const dupLogged = { inRowVisible: 0, inRowHidden: 0, rows: 0, ownRows: 0, feedRow: 0, ownFar: 0 }; // log samples written (capped, so spam cannot fill the report)
 
   // Live chat activity (for chatters/min) and the mentions list.
   const activity = [];
@@ -567,7 +571,7 @@
   function processEntry(node) {
     const el = outermost(node);
     procFresh = false; procChanged = false;
-    try { processEntryCore(el); } finally { try { mirrorKick(el, procFresh, procChanged); } catch (err) { bump('mirror:error'); } }
+    try { processEntryCore(el); } finally { const wasFresh = procFresh; try { mirrorKick(el, procFresh, procChanged); } catch (err) { bump('mirror:error'); } try { hideNativeDupEmotes(el); } catch (_) { bump('dup:hide-error'); } if (wasFresh) dupSchedule(el, false); else if (!dupSched.has(el)) { dupSched.add(el); dupSchedule(el, true); } }
   }
 
   function processEntryCore(el) {
@@ -2613,6 +2617,14 @@
         else ok('Live messages detected: ' + (counters.fresh || 0) + ', latest ' + Math.round((now - lastFreshAt) / 1000) + 's ago');
         if ((counters['live:resync'] || 0) > 3) warn('Live detection resynced ' + counters['live:resync'] + ' times (large jumps between passes)');
       }
+      {
+        const cnt = (pre) => Object.keys(counters).reduce((a, k) => a + (k.indexOf(pre) === 0 ? counters[k] : 0), 0);
+        const inRow = cnt('dup:in-row-visible:'), ownTwice = cnt('dup:second-row:repeat:own') + cnt('dup:second-row:same-pass:own'), others = cnt('dup:second-row:') - ownTwice, feed2 = counters['dup:feed-second-row'] || 0;
+        if (inRow) warn('Duplicates: text repeated inside one row, both copies painted, ' + inRow + ' time(s) (native ' + (counters['dup:in-row-visible:native'] || 0) + ', feed ' + (counters['dup:in-row-visible:feed'] || 0) + '). See the "Duplicate suspect" log entries');
+        if (ownTwice) warn('Duplicates: your own message appeared in two rows ' + ownTwice + ' time(s). See the "Duplicate suspect: YOUR message" log entries');
+        if (feed2) warn('Duplicates: ' + feed2 + ' second feed row(s) created for the same user and text. See the log entries');
+        if (!inRow && !ownTwice && !feed2) ok('Duplicates: none detected' + ((counters['dup:own-far-repeat'] || 0) ? ' (your own message was sent twice, not adjacent: ' + counters['dup:own-far-repeat'] + ' time(s), normal)' : '') + (others ? ' (' + others + ' other user(s) sent the same text twice within 20 s, which can be normal spam)' : ''));
+      }
       if (hiddenWithHeight) warn(hiddenWithHeight + ' hidden rows still occupy height (Kick may override display:none)');
     }
     if (counters.errors) fail(counters.errors + ' script error(s) were caught (see trail)');
@@ -2854,6 +2866,160 @@
 
   /* ---------- live message detection (content based) ---------- */
 
+  /* ---------- duplicate diagnostics (1.2.5) ----------
+     Two kinds of duplicate are watched, and both write privacy-safe samples
+     (structure and counts, never chat text or names) into the report:
+     1. Text repeated INSIDE one row ("water usage <emote> water usage <emote>"):
+        the row body's words and emote images are listed in DOM order; if the
+        second half repeats the first half, the row is logged with whether each
+        half is actually painted (7TV keeps hidden copies in the DOM on purpose,
+        so a repeat that is not visible is only counted, not a bug).
+     2. The same user + text arriving as a NEW row a second time within 20 s
+        (a message that "sends twice" on screen): logged with the gap, whether
+        it was your own message, whether the first row was still shown when the
+        second appeared (true for a double render, false for a row that was
+        replaced) and the structure of both rows. */
+  // Pure: does the second half of a token list repeat the first half? (half >= 2: "lol lol" is a normal message)
+  function dupHalfRepeat(vals) {
+    const n = vals.length;
+    if (n < 4 || n % 2) return false;
+    const h = n / 2;
+    for (let i = 0; i < h; i++) if (vals[i] !== vals[i + h]) return false;
+    return true;
+  }
+  function dupBodyTokens(body) {
+    const toks = [];
+    const walk = document.createTreeWalker(body, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, null);
+    let n;
+    while ((n = walk.nextNode())) {
+      if (n.nodeType === 3) (n.nodeValue || '').split(/\s+/).filter(Boolean).forEach((w) => toks.push({ k: 'w', v: w.toLowerCase(), n }));
+      else if (n.tagName === 'IMG') toks.push({ k: 'e', v: 'img:' + (n.getAttribute('alt') || n.getAttribute('data-emote-name') || '').toLowerCase(), n });
+    }
+    return toks;
+  }
+  function dupPainted(node, underNative) {
+    const el = node.nodeType === 3 ? node.parentElement : node;
+    if (!el || !el.getClientRects().length) return false;
+    const cs = getComputedStyle(el);
+    if (!(cs.display !== 'none' && cs.fontSize !== '0px' && (underNative || cs.visibility !== 'hidden') && cs.opacity !== '0')) return false;
+    if (node.nodeType === 3) { // (1.2.5) a text node counts only if the words really take up room: 7TV can hide Kick's original text without touching the parent's own style
+      try {
+        const rg = document.createRange(); rg.selectNodeContents(node);
+        const rects = rg.getClientRects();
+        for (let i = 0; i < rects.length; i++) if (rects[i].width > 0.5 && rects[i].height > 0.5) return true;
+        return false;
+      } catch (_) { return true; }
+    }
+    return true;
+  }
+  function dupRowCheck(row, where) {
+    if (!row || !row.querySelector || (where === 'feed' && row.__kvxDup)) return;
+    const body = row.querySelector('.w-full > span[class*="leading-"], span[class*="leading-"]');
+    if (!body) return;
+    const toks = dupBodyTokens(body);
+    if (!dupHalfRepeat(toks.map((t) => t.v))) return;
+    if (where === 'native' && !body.querySelector('.seventv-kick-emote-render')) { bump('dup:in-row-no-7tv'); return; } // (1.2.5) Kick draws a native row once; without 7TV's render span a repeated emote or phrase is the sender's own (4x the same emote)
+    // (1.2.5) everything sits inside ONE 7TV render span and nothing outside it: the sender repeated an emote or phrase themselves (6x the same emote), not a doubled render
+    { const r0 = toks[0].n.parentElement && toks[0].n.parentElement.closest('.seventv-kick-emote-render') || (toks[0].n.closest && toks[0].n.closest('.seventv-kick-emote-render'));
+      if (r0 && toks.every((t) => { const el = t.n.nodeType === 3 ? t.n.parentElement : t.n; return el && r0.contains(el); })) { bump('dup:in-row-single-render'); return; } }
+    const h = toks.length / 2;
+    const underNative = !!row.closest('.kvx-native-under'); // the native list is hidden on purpose while the combined feed is on
+    const firstPainted = toks.slice(0, h).some((t) => dupPainted(t.n, underNative));
+    const secondPainted = toks.slice(h).some((t) => dupPainted(t.n, underNative));
+    const visible = firstPainted && secondPainted;
+    bump('dup:in-row:' + where);
+    if (visible) { bump('dup:in-row-visible:' + where); if (where === 'feed') row.__kvxDup = 1; }
+    const capKey = visible ? 'inRowVisible' : 'inRowHidden';
+    if (dupLogged[capKey] >= (visible ? 6 : 2)) return;
+    dupLogged[capKey] += 1;
+    log('info', visible ? 'Duplicate suspect: text repeated inside one row (both copies painted)' : 'Duplicate note: text repeated inside one row in the DOM but only one copy painted', {
+      where, tokens: toks.length, kinds: toks.map((t) => t.k).join(''), firstHalfPainted: firstPainted, secondHalfPainted: secondPainted,
+      sevenTvRender: !!body.querySelector('.seventv-kick-emote-render'), kickEmoteSpans: body.querySelectorAll('[data-emote-id]').length,
+      translated: !!row.querySelector('.kvx-tr-chip'), combinedFeedOn: !!feedEl,
+      skeleton: skel(row, 0, { maxDepth: 7, maxClasses: 6, budget: { n: 40 } })
+    }, false);
+  }
+  // A new native row gets checked once, after 7TV has had time to draw its emotes into it.
+  // backlog = the row was already on screen when the page loaded (not a new message): it used to get a single immediate hide, before 7TV had drawn, and no retry.
+  function dupSchedule(el, backlog) {
+    const hideNow = () => {
+      const before = counters['dup:hidden-native-original'] || 0;
+      hideNativeDupEmotes(el);
+      if (backlog && (counters['dup:hidden-native-original'] || 0) > before) bump('dup:hidden-backlog');
+    };
+    setTimeout(guard('dupHideOrig', () => { if (el && el.isConnected) hideNow(); }), 700); // (1.2.5) 7TV has usually drawn by now
+    setTimeout(guard('dupRowCheck', () => { if (el && el.isConnected) { hideNow(); dupRowCheck(el, 'native'); } }), 1500);
+  }
+  // (1.2.5) 7TV can draw (or redraw) a row at any time, also after the timers above. Watch for its render spans / images appearing and hide the original then.
+  const dupLateRows = new Set();
+  let dupLateTimer = 0;
+  function dupLateScan(muts) {
+    for (let i = 0; i < muts.length; i++) {
+      const m = muts[i];
+      if (m.type !== 'childList' || !m.addedNodes.length) continue;
+      const tg = m.target && (m.target.nodeType === 1 ? m.target : m.target.parentElement);
+      if (!tg || (tg.closest && tg.closest('#kvx-feed'))) continue;
+      let hit = !!(tg.closest && tg.closest('.seventv-kick-emote-render'));
+      if (!hit) for (let j = 0; j < m.addedNodes.length && !hit; j++) {
+        const n = m.addedNodes[j];
+        if (n.nodeType === 1 && ((n.classList && n.classList.contains('seventv-kick-emote-render')) || (n.querySelector && n.querySelector('.seventv-kick-emote-render')))) hit = true;
+      }
+      if (!hit) continue;
+      const r = tg.closest && tg.closest(MSG_SEL);
+      if (r) dupLateRows.add(outermost(r));
+    }
+    if (dupLateRows.size && !dupLateTimer) {
+      dupLateTimer = setTimeout(guard('dupLate', () => {
+        dupLateTimer = 0;
+        const rows = Array.from(dupLateRows); dupLateRows.clear();
+        rows.forEach((r) => {
+          if (!r.isConnected) return;
+          const before = counters['dup:hidden-native-original'] || 0;
+          hideNativeDupEmotes(r);
+          if ((counters['dup:hidden-native-original'] || 0) > before) bump('dup:hidden-late-render');
+        });
+      }), 60); // after 7TV has put the image in
+    }
+  }
+  function dupWatchRows(root, order, queue) {
+    const now = Date.now();
+    dupSeen.forEach((v, k) => { if (now - v.t > 20000) dupSeen.delete(k); });
+    if (dupSeen.size > 300) dupSeen.clear();
+    const me = (myNameNow() || '').toLowerCase();
+    queue.forEach((d, fp) => {
+      const idxs = order.filter((o) => o.fp === fp).map((o) => o.idx);
+      const prev = dupSeen.get(fp);
+      dupSeen.set(fp, { t: now, idx: idxs.length ? Math.max.apply(null, idxs) : -1 });
+      if (!(d >= 2 || prev)) return;
+      const own = !!me && fp.indexOf(me + '|') === 0;
+      const kind = d >= 2 ? 'same-pass' : 'repeat';
+      // (1.2.5) Kick's double delivery shows as adjacent rows (a system/hidden row may sit between: gap <= 2). Rows further apart are a message you really sent twice.
+      const allIdx = idxs.concat(prev && prev.idx >= 0 ? [prev.idx] : []);
+      const indexGap = allIdx.length > 1 ? Math.max.apply(null, allIdx) - Math.min.apply(null, allIdx) : 0;
+      const backlog = (Date.now() - loadedAt) < 8000;
+      const lateRepeat = !!(prev && now - prev.t > 3000); // Kick's double delivery is immediate; the newest row also keeps one index while the list is capped, so indexGap alone can read 0
+      if (own && (indexGap > 2 || lateRepeat)) {
+        bump('dup:own-far-repeat');
+        if (dupLogged.ownFar < 3) {
+          dupLogged.ownFar += 1;
+          log('info', 'Duplicate note: your own message appears in two rows that are not adjacent or far apart in time (likely sent twice, not a glitch)', { kind, indexGap, backlog, gapMs: prev ? now - prev.t : 0, indexes: idxs.slice(0, 4), tabHidden: document.hidden, combinedFeedOn: !!feedEl }, false);
+        }
+        return;
+      }
+      bump('dup:second-row:' + kind + (own ? ':own' : ''));
+      const capKey = own ? 'ownRows' : 'rows';
+      if (dupLogged[capKey] >= (own ? 6 : 3)) return;
+      dupLogged[capKey] += 1;
+      const rows = [];
+      root.querySelectorAll(MSG_SEL).forEach((r) => { const el = outermost(r); const x = liveRowCache.get(el); if (x && x.fp === fp && !rows.includes(el)) rows.push(el); });
+      log('info', own ? 'Duplicate suspect: YOUR message appeared in two rows' : 'Duplicate suspect: same user and text in two rows', {
+        kind, own, indexGap, backlog, gapMs: prev ? now - prev.t : 0, firstRowStillShown: !!(prev && idxs.indexOf(prev.idx) >= 0),
+        indexes: idxs.slice(0, 4), renderedRowsWithThisMessage: rows.length, tabHidden: document.hidden, combinedFeedOn: !!feedEl,
+        skeletons: rows.slice(0, 2).map((el) => skel(el, 0, { maxDepth: 7, maxClasses: 6, budget: { n: 40 } }))
+      }, false);
+    });
+  }
+
   function liveRowData(el, dirty) {
     let x = !dirty ? liveRowCache.get(el) : null;
     if (!x) {
@@ -2980,6 +3146,7 @@
       }
     }
     if (freshQueue.size) bump(maxRendered <= maxIdx ? 'idx:capped' : 'idx:growing');
+    if (freshQueue.size) { try { dupWatchRows(root, order, freshQueue); } catch (_) { bump('dup:watch-error'); } } // (1.2.5)
     if (maxRendered > maxIdx) maxIdx = maxRendered;
     prevCounts = knownCounts;
     knownCounts = counts;
@@ -3406,6 +3573,7 @@
   let modSearch = ''; // (1.2.3) username lookup: lowercase substring, filters as you type; combines with the action-type filter
   let modSearchEl = null; // (1.2.3) the search input is one persistent node, re-appended on each render, so typing never loses focus or the caret
   const modLoggedIds = new Set(); // (1.2.3) dedupe for Twitch moderation events, by their event id
+  const twitchSeenMsgIds = new Set(); // (1.2.5) every Twitch chat message id the feed has accepted: survives repeat-group folding and trimming, so a redelivered message is never added twice
   let sumEl = null, sumTextEl = null, sumMetaEl = null, sumDetailEl = null, sumHidden = false, sumDetailOpen = false; // (1.12.29) pinned chat summary bar; sumHidden was dropped by the 1.12.37 edit and broke every feed mount in Firefox strict mode (fixed 1.12.38)
   let sumLastAt = 0, sumBusy = false, sumLastLines = []; // last summary time; a summary is already being written
   let sumPrevExtract = null; // (1.2.2) the previous window's extraction, in memory only: the AI is told how the mood changed since the last summary. Never stored — the saved-summary rule (last summary per channel only) stands.
@@ -5049,6 +5217,70 @@
       if (v === null) w.removeAttribute(a); else w.setAttribute(a, v);
     });
   }
+  /* ----- (1.2.5) Original-vs-7TV emote duplicates -----
+     7TV draws a message into <span class="seventv-kick-emote-render"> and
+     hides Kick's own copy (its emote element and text) inside the same body.
+     Our emote-size rules (width/height/display auto !important) and the
+     unified-emote word replacement can bring that hidden copy back, so each
+     emote showed twice ("ew ew"). dupOriginals finds the originals that a
+     DRAWN render span has replaced; nothing is reported until 7TV has put an
+     image in the render span, so Kick's own emote is never hidden for an
+     empty placeholder. Only emote elements whose name 7TV rendered are
+     originals: a Kick-only emote that 7TV did not draw is kept. */
+  function dupEmoteNames(n) { // every name the original emote element goes by (lowercase), or null when n is not an emote
+    const nat = n.matches('[data-emote-id]') ? n : n.querySelector('[data-emote-id]');
+    if (!nat) return null;
+    const im = nat.querySelector('img');
+    const out = [nat.getAttribute('data-emote-name'), nat.getAttribute('alt'), im && im.getAttribute('alt')].filter(Boolean).map((x) => x.toLowerCase());
+    return out.length ? out : [''];
+  }
+  function dupOriginals(body) {
+    const renders = Array.from(body.children).filter((r) => r.classList.contains('seventv-kick-emote-render') && r.querySelector('img'));
+    if (!renders.length) return null;
+    const names = new Set();
+    let renderImgs = 0;
+    // (1.2.5) 7TV's image can carry its own emote name in data-emote-name (an alias) while alt keeps Kick's name: accept every name it has
+    renders.forEach((r) => r.querySelectorAll('img').forEach((im) => {
+      renderImgs++;
+      ['data-emote-name', 'alt', 'data-fallback-name'].forEach((a) => { const v = im.getAttribute(a); if (v) names.add(v.toLowerCase()); });
+    }));
+    const cand = [], texts = [];
+    let keep = false;
+    Array.from(body.childNodes).forEach((n) => {
+      if (renders.indexOf(n) >= 0) return;
+      if (n.nodeType === 3) { if (n.nodeValue.trim()) texts.push(n); return; }
+      if (n.nodeType !== 1 || n.classList.contains('seventv-kick-emote-render')) return;
+      const nm = dupEmoteNames(n);
+      if (nm !== null) cand.push({ n, hit: nm.some((x) => names.has(x)) }); else keep = true; // a link, ...: leave it
+    });
+    // (1.2.5) 7TV drew exactly one image per original emote but under another name: they are the same emotes, positionally
+    const allHit = cand.length > 0 && cand.length === renderImgs;
+    const els = [];
+    cand.forEach((c) => { if (c.hit || allHit) els.push(c.n); else keep = true; }); // a Kick-only emote 7TV did not draw is kept
+    return { els, texts: (renders.length === 1 && !keep) ? texts : [] };
+  }
+  // Native row: hide with a class (never remove React's nodes); idempotent, so mutation loops settle.
+  function hideNativeDupEmotes(row) {
+    if (!row || !row.querySelectorAll || !row.querySelector('.seventv-kick-emote-render')) return;
+    const bodies = new Set();
+    row.querySelectorAll('.seventv-kick-emote-render').forEach((r) => { if (r.parentElement) bodies.add(r.parentElement); });
+    bodies.forEach((b) => {
+      const o = dupOriginals(b);
+      if (!o) return;
+      o.els.forEach((n) => { if (!n.classList.contains('kvx-dup-orig')) { n.classList.add('kvx-dup-orig'); bump('dup:hidden-native-original'); } });
+    });
+  }
+  // Feed copy: we own the clone, so remove the originals outright (before words are turned into unified emotes).
+  function stripCloneDupOriginals(c) {
+    const bodies = new Set();
+    c.querySelectorAll('.seventv-kick-emote-render').forEach((r) => { if (r.parentElement) bodies.add(r.parentElement); });
+    bodies.forEach((b) => {
+      const o = dupOriginals(b);
+      if (!o) return;
+      o.els.forEach((n) => { n.remove(); bump('dup:stripped-clone-original'); });
+      o.texts.forEach((n) => { n.remove(); bump('dup:stripped-clone-text'); });
+    });
+  }
   // In the copy only the emote picture may show: not Kick's own emote element next to 7TV's, not the emote name (alt text / hidden label).
   function kickCleanClone(c) {
     c.querySelectorAll('.seventv-kick-emote-render').forEach((r) => {
@@ -5072,6 +5304,7 @@
         }
       });
     });
+    stripCloneDupOriginals(c); // (1.2.5) whatever of Kick's original copy the neighbour pass above did not catch
   }
   /* ----- Unified emotes (1.12.23, item 8) -----
      Two directions, one size (2em tall, 4em wide, aspect preserved — the same
@@ -5253,6 +5486,7 @@
     else { if (entry.trText) { entry.trText = ''; entry.trOrigHtml = null; entry.trSrcText = ''; } trMarkBody(entry); }
     if (entry.node.__kvxOff) rowActive(entry.node, false);
     repeatBadgeSync(entry); // (1.2.1) the re-copy wiped the repeat-count badge: put it back
+    try { dupRowCheck(entry.node, 'feed'); } catch (_) { bump('dup:watch-error'); } // (1.2.5)
   }
   const feedNorm = (t) => String(t || '').replace(/\[emote:\d+:([^\]]*)\]/g, '$1').replace(/\s+/g, ' ').trim();
   // (1.12.28) Same message, words in a different order: 7TV/Kick rendering a
@@ -5324,6 +5558,25 @@
         if (e.user === mem.user && e.norm === norm && e.src !== el) {
           const om = e.src && e.src.isConnected ? rowMem.get(e.src) : null;
           if (!om || om.fp !== e.fp) { feedSrc.set(el, e); e.src = el; e.fp = mem.fp; return; } // old row no longer shows it: the message just moved
+          // (1.2.5) your own message arriving as two native rows within moments (Kick delivers it twice): the feed shows it once.
+          // Only your own name, only identical text, only inside the 2.5 s window of this loop; other people's repeats stay genuine.
+          if (myNameNow() && mem.user.toLowerCase() === myNameNow().toLowerCase()) {
+            bump('dup:feed-own-suppressed');
+            feedSrc.set(el, e);
+            return;
+          }
+          // (1.2.5) the first row still shows the same user + text and a second row just appeared: this becomes a second feed row. Record it.
+          const feedGap = Math.abs(idx0 - e.idx);
+          if (Number.isFinite(feedGap) && feedGap > 2) bump('dup:feed-far-repeat'); // (1.2.5) two native rows apart: two real messages, not one delivered twice
+          else bump('dup:feed-second-row');
+          if (!(Number.isFinite(feedGap) && feedGap > 2) && dupLogged.feedRow < 4) {
+            dupLogged.feedRow += 1;
+            log('info', 'Duplicate suspect: a second feed row was created for the same user and text', {
+              ageMs: Date.now() - e.t, firstRowIndex: e.idx, secondRowIndex: idx0, firstRowConnected: !!(e.src && e.src.isConnected), own: !!myNameNow() && mem.user.toLowerCase() === myNameNow().toLowerCase(),
+              firstRow: e.src && e.src.isConnected ? skel(e.src, 0, { maxDepth: 7, maxClasses: 6, budget: { n: 40 } }) : '-',
+              secondRow: skel(el, 0, { maxDepth: 7, maxClasses: 6, budget: { n: 40 } })
+            }, false);
+          }
         }
       }
     }
@@ -5598,9 +5851,14 @@
     if (!S.chat.combinedTwitchChat || m.channel !== mergedChannel() || !feedEl) return;
     // (1.2.4) id lookup instead of scanning every row: the scan was O(rows) per message, and a paused feed holds up to ~5,500 rows
     if (m.id) {
+      // (1.2.5) A row folded into a repeat group is marked dead on purpose (it leaves the feed), and a trimmed row is gone from the
+      // map, so a copy delivered again slipped past the old `!seen.dead` test and showed as a new row. Folded members count as seen
+      // (seen.group / repeatByMsgId), and twitchSeenMsgIds remembers every accepted id even after the row is trimmed.
       const seen = feedTwitchIds.get(m.id);
-      if (seen && !seen.dead) return;
+      if ((seen && (!seen.dead || seen.group)) || repeatByMsgId.has(m.id) || twitchSeenMsgIds.has(m.id)) { bump('twitch:duplicate-skipped'); return; }
       if (feedTwitchIds.size > 3 * (FEED_MAX + FEED_PAUSE_BUFFER)) { feedTwitchIds.clear(); feedEntries.forEach((e) => { if (e.kind === 'twitch' && e.m && e.m.id && !e.dead) feedTwitchIds.set(e.m.id, e); }); }
+      twitchSeenMsgIds.add(m.id);
+      if (twitchSeenMsgIds.size > 3 * (FEED_MAX + FEED_PAUSE_BUFFER)) twitchSeenMsgIds.delete(twitchSeenMsgIds.values().next().value);
     }
     // (1.12.24) First-msg fallback: only when Twitch omitted the tag. The
     // result is stored on m, so a later re-filter still marks the same row.
@@ -5996,6 +6254,7 @@
     sumEl = sumTextEl = sumMetaEl = sumDetailEl = null; sumHidden = false; sumDetailOpen = false; sumLastAt = 0; sumBusy = false; sumLastLines = [];
     feedEntries = [];
     repeatGroups.clear(); repeatRecent.clear(); repeatByMsgId.clear(); // (1.2.1) no open groups survive a feed remount
+    twitchSeenMsgIds.clear(); // (1.2.5)
   }
   function mountFeed() {
     const root = getChatRoot();
@@ -6061,10 +6320,28 @@
     return true;
   }
   document.addEventListener('visibilitychange', () => { if (!document.hidden && feedEl) { feedFlushQueued = false; feedFlush(); feedBlankGuard(); } });
+  // (Chrome build) keep the Manifest V3 service worker, which holds the Twitch connection, alive while the combined chat is on.
+  // Not needed in Firefox (persistent background page); newer Chrome also defines `browser`, so Firefox is detected by getBrowserInfo.
+  let kaPort = null, kaTimer = 0;
+  function kvxKeepalive(want) {
+    if (typeof api.runtime.getBrowserInfo === 'function') return; // Firefox (persistent background page)
+    if (!want) { if (kaPort) { try { kaPort.disconnect(); } catch (_) { /* gone */ } } kaPort = null; clearInterval(kaTimer); kaTimer = 0; return; }
+    if (kaPort) return;
+    try {
+      const p = api.runtime.connect({ name: 'kvx-keepalive' });
+      kaPort = p;
+      p.onDisconnect.addListener(() => {
+        if (kaPort !== p) return;
+        kaPort = null; clearInterval(kaTimer); kaTimer = 0;
+        if (mergedStartedFor) { mergedStartedFor = null; mergedStartedTwitch = null; bump('chrome:worker-restart'); } // the worker lost its Twitch connection: mergedTick starts it again
+      });
+      kaTimer = setInterval(() => { try { p.postMessage({ t: 1 }); } catch (_) { /* port closed */ } }, 20000);
+    } catch (_) { kaPort = null; }
+  }
   function stopMergedPanel() {
     if (mergedStartedFor) { try { api.runtime.sendMessage({ type: 'kvxMergedTwitchStop' }); } catch (_) { /* extension reloaded */ } }
     mergedStartedFor = ''; mergedStartedTwitch = ''; mergedDiagnostics = null; mergedConn = { state: 'off', error: '', login: '' };
-    twitchSeenUsers.clear(); diagReset();
+    twitchSeenUsers.clear(); twitchSeenMsgIds.clear(); diagReset();
     if (feedPill) feedPill.remove();
     unmountFeed();
   }
@@ -6107,12 +6384,13 @@
     const ov = twitchOverrideFor(ch);
     if (mounted && (mergedStartedFor !== ch || mergedStartedTwitch !== ov)) {
       mergedStartedFor = ch; mergedStartedTwitch = ov; mergedDiagnostics = null; mergedConn = { state: 'connecting', error: '', login: '' };
-      twitchSeenUsers.clear(); diagReset(); // new Twitch channel: first-seen fallback and diagnostics start over
+      twitchSeenUsers.clear(); twitchSeenMsgIds.clear(); diagReset(); // new Twitch channel: first-seen fallback and diagnostics start over
       feedEntries.filter((e) => e.kind === 'twitch' || e.kind === 'twitch-sys' || e.kind === 'combo').forEach((e) => feedDrop(e));
       feedEntries = feedEntries.filter((e) => e.kind !== 'twitch' && e.kind !== 'twitch-sys' && e.kind !== 'combo');
       try { api.runtime.sendMessage({ type: 'kvxMergedTwitchStart', channel: ch, twitch: ov }); }
       catch (e) { mergedConn = { state: 'error', error: 'Extension messaging failed: ' + (e.message || e), login: '' }; }
     }
+    kvxKeepalive(!!(mounted && mergedStartedFor));
     setFeedStatus();
     if (feedDiagOpen) renderFeedDiag(); // panel refreshes live while open (mergedTick runs every second)
     if (modLogOpen) renderModLog(); // (1.2.3) same for the moderation modal: new entries appear while it is open
@@ -6144,6 +6422,7 @@
     const safeMutations = (muts) => {
       const t0 = performance.now();
       guardedMut(muts);
+      try { dupLateScan(muts); } catch (_) { bump('dup:late-error'); }
       const d = performance.now() - t0;
       perf.batches += 1;
       perf.muts += muts.length;

@@ -10,11 +10,11 @@ function refreshDiagFlag() {
   getSettings().then((s) => { diagOn = !!(s.diagnostics && s.diagnostics.advanced); }).catch(() => {});
 }
 refreshDiagFlag();
-chrome.storage.onChanged.addListener((c, area) => { if (area === 'local' && c.settings) refreshDiagFlag(); });
+browser.storage.onChanged.addListener((c, area) => { if (area === 'local' && c.settings) refreshDiagFlag(); });
 
 async function addEntry(entry) {
   if (!diagOn) return;
-  const { kvxLog = [] } = await chrome.storage.local.get('kvxLog');
+  const { kvxLog = [] } = await browser.storage.local.get('kvxLog');
   const key = entry.level + '|' + entry.msg;
   const existing = kvxLog.find((e) => e.level + '|' + e.msg === key);
   if (existing && entry.level !== 'note') {
@@ -24,7 +24,7 @@ async function addEntry(entry) {
   } else {
     kvxLog.push(entry);
   }
-  await chrome.storage.local.set({ kvxLog: kvxLog.slice(-MAX_LOG) });
+  await browser.storage.local.set({ kvxLog: kvxLog.slice(-MAX_LOG) });
 }
 
 
@@ -78,7 +78,7 @@ async function fetchChannel(slug) {
 }
 
 async function getSettings() {
-  const { settings } = await chrome.storage.local.get('settings');
+  const { settings } = await browser.storage.local.get('settings');
   return kvxMerge(KVX_DEFAULTS, settings);
 }
 
@@ -109,7 +109,7 @@ function ircParse(line) {
   out.params = head.split(' ').slice(1); if (i >= 0) out.params.push(rest.slice(i + 2));
   out.command = head.split(' ')[0] || ''; return out;
 }
-function mergedSend(tabId, msg) { try { chrome.tabs.sendMessage(tabId, msg).catch(() => {}); } catch (_) { /* tab gone */ } }
+function mergedSend(tabId, msg) { try { browser.tabs.sendMessage(tabId, msg).catch(() => {}); } catch (_) { /* tab gone */ } }
 async function fetchWithTimeout(url, options = {}, timeoutMs = 12000) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -349,7 +349,7 @@ function buildParts(text, rawEmotes, sets, userSet, diag, extra) {
 function stopMerged(tabId) {
   const c = mergedTwitch.get(tabId); mergedTwitch.delete(tabId);
   if (!c) return;
-  c.stopped = true; clearTimeout(c.connectTimer); clearTimeout(c.retryTimer); clearTimeout(c.sevenTvTimer); clearTimeout(c.extraRetryTimer); clearInterval(c.keepaliveTimer);
+  c.stopped = true; clearTimeout(c.connectTimer); clearTimeout(c.retryTimer); clearTimeout(c.sevenTvTimer); clearTimeout(c.extraRetryTimer);
   try { c.ws && c.ws.close(); } catch (_) { /* already closed */ }
 }
 
@@ -359,7 +359,7 @@ async function startMerged(tabId, slug, twitchName) {
   // custom Twitch channel saved for this Kick channel (empty = the default: same name as the Kick channel)
   const custom = String(twitchName || '').toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 25);
   const conn = {
-    tabId, slug, login: '', stopped: false, ws: null, attempt: 0, connectTimer: null, retryTimer: null, keepaliveTimer: null, queue: Promise.resolve(), roomState: null,
+    tabId, slug, login: '', stopped: false, ws: null, attempt: 0, connectTimer: null, retryTimer: null, queue: Promise.resolve(), roomState: null,
     // (1.12.25) IRC diagnostics: raw counts so the panel can tell "IRC is
     // quiet" apart from "IRC is dead". lastAt/lastCommand say when Twitch
     // last spoke at all; reconnects counts dropped sockets, not retries.
@@ -628,11 +628,6 @@ async function startMerged(tabId, slug, twitchName) {
       const nick = 'justinfan' + Math.floor(10000 + Math.random() * 80000);
       ws.send('CAP REQ :twitch.tv/tags twitch.tv/commands');
       ws.send('PASS SCHMOOPIIE'); ws.send('NICK ' + nick); ws.send('JOIN #' + conn.login);
-      // MV3 service workers can be suspended while idle. A lightweight IRC PING
-      // keeps the active WebSocket alive; Chrome 116+ extends worker lifetime
-      // when WebSocket traffic is exchanged within its 30-second idle window.
-      clearInterval(conn.keepaliveTimer);
-      conn.keepaliveTimer = setInterval(() => { if (alive() && conn.ws === ws && ws.readyState === WebSocket.OPEN) { try { ws.send('PING :tmi.twitch.tv'); } catch (_) { /* reconnect handler owns failures */ } } }, 20000);
     };
     ws.onmessage = (e) => {
       if (!alive() || conn.ws !== ws) return;
@@ -658,7 +653,6 @@ async function startMerged(tabId, slug, twitchName) {
     };
     ws.onerror = () => { if (!alive() || conn.ws !== ws) return; st.initError = 'irc: connection to irc-ws.chat.twitch.tv failed (network, firewall or content blocker?)'; };
     ws.onclose = () => {
-      if (conn.ws === ws) clearInterval(conn.keepaliveTimer);
       if (!alive() || conn.ws !== ws) return;
       clearTimeout(conn.connectTimer);
       conn.irc.reconnects += 1;
@@ -676,7 +670,7 @@ async function startMerged(tabId, slug, twitchName) {
   }
   connect();
 }
-chrome.tabs.onRemoved.addListener(stopMerged);
+browser.tabs.onRemoved.addListener(stopMerged);
 
 /* ---------- Chat summary (1.12.29, rebuilt 1.2.2) ----------
    The tab collects the last 2 minutes of chat and asks for a 3-6 sentence
@@ -820,11 +814,11 @@ async function translateText(text) {
   return { ok: true, text: out.slice(0, 2000) };
 }
 
-chrome.runtime.onMessage.addListener((msg, sender) => {
+browser.runtime.onMessage.addListener((msg, sender) => {
   if (msg && msg.type === 'kvxMergedTwitchStart' && sender.tab) { startMerged(sender.tab.id, msg.channel, msg.twitch); return Promise.resolve({ok:true});
   } else if (msg && msg.type === 'kvxMergedTwitchStop' && sender.tab) { stopMerged(sender.tab.id); return Promise.resolve({ok:true});
   } else if (msg && msg.type === 'openOptions') {
-    chrome.runtime.openOptionsPage();
+    browser.runtime.openOptionsPage();
   } else if (msg && msg.type === 'log' && msg.entry) {
     queue = queue.then(() => addEntry(msg.entry)).catch(() => {});
   } else if (msg && msg.type === 'kvxChatSummary' && msg.channel && (Array.isArray(msg.messages) || msg.extraction || Array.isArray(msg.sample))) {
@@ -837,8 +831,8 @@ chrome.runtime.onMessage.addListener((msg, sender) => {
   return undefined;
 });
 
-chrome.action.onClicked.addListener(() => {
-  chrome.runtime.openOptionsPage();
+browser.browserAction.onClicked.addListener(() => {
+  browser.runtime.openOptionsPage();
 });
 
 /* ---------- First-run welcome page (1.0.0, 1.2.0) ----------
@@ -854,14 +848,14 @@ function parseMajorMinor(v) {
   return [major, minor];
 }
 function openWelcome(hash) {
-  chrome.tabs.create({ url: chrome.runtime.getURL('welcome.html') + (hash || '') }).catch(() => {});
+  browser.tabs.create({ url: browser.runtime.getURL('welcome.html') + (hash || '') }).catch(() => {});
 }
-chrome.runtime.onInstalled.addListener((details) => {
+browser.runtime.onInstalled.addListener((details) => {
   if (!details) return;
   if (details.reason === 'install') { openWelcome(); return; }
   if (details.reason === 'update' && details.previousVersion) {
     let current = '';
-    try { current = chrome.runtime.getManifest().version; } catch (_) { /* no manifest in some contexts */ }
+    try { current = browser.runtime.getManifest().version; } catch (_) { /* no manifest in some contexts */ }
     const prev = parseMajorMinor(details.previousVersion);
     const cur = parseMajorMinor(current);
     if (prev && cur && (cur[0] !== prev[0] || cur[1] !== prev[1])) openWelcome('#new');
