@@ -102,6 +102,10 @@
     <label class="check"><input type="checkbox" data-key="chat.compact"> Compact chat</label>
     <p class="hint">Tighter rows, smaller text and emotes, so more chat fits on screen.</p>
   </div>
+  <div class="setting quick-copy" data-search="chat text size font scale percent bigger smaller">
+    <label class="field">Chat text size (percent)<input type="number" min="70" max="200" data-key="chat.fontScale"></label>
+    <p class="hint">Bigger or smaller chat text. 100 is normal.</p>
+  </div>
   <div class="setting quick-copy" data-search="k button quick panel show button top navigation">
     <label class="check"><input type="checkbox" data-key="ui.showButton"> Show the K button</label>
     <p class="hint">The green K button in Kick's top navigation bar, for the quick panel.</p>
@@ -136,9 +140,9 @@
     <label class="check"><input type="checkbox" data-key="chat.twitchColorblind"> Colour-blind-safe Twitch rows</label>
     <p class="hint">High-contrast Twitch name colours, with underlined names.</p>
   </div>
-  <div class="setting" data-search="emote combo 10 people seconds badge counter">
-    <label class="check"><input type="checkbox" data-key="combo.enabled"> Emote combo</label>
-    <p class="hint">10 different people, same emote, within 2 seconds. One row stays in the feed when it ends.</p>
+  <div class="setting" data-search="emote combo experimental 10 people seconds badge counter">
+    <label class="check"><input type="checkbox" data-key="combo.enabled"> Emote combo (experimental)</label>
+    <p class="hint">Experimental and off by default: the heaviest feature in very fast chats. 10 different people, same emote, within 2 seconds. One row stays in the feed when it ends.</p>
   </div>
   <div class="setting" data-search="user log alt click recent messages history mute highlight search">
     <label class="check"><input type="checkbox" data-key="chat.collapseRepeats"> Collapse repeated messages</label>
@@ -253,12 +257,12 @@
 <section class="tab-panel" data-panel="highlights" role="tabpanel">
   <h2>Chat highlights</h2>
   <div class="setting" data-search="enable highlights highlight">
-    <label class="check"><input type="checkbox" data-key="highlights.enabled"> Enable highlights</label>
+    <label class="check"><input type="checkbox" data-key="highlights.enabled"> Enable visual highlights</label>
     <p class="hint">Turns all highlighting on or off.</p>
   </div>
   <div class="setting" data-search="your kick username mention my name">
     <label class="field">Your Kick username<input type="text" data-key="highlights.myName"></label>
-    <p class="hint">Needed for mention highlighting.</p>
+    <p class="hint">Needed to detect mentions of you.</p>
   </div>
   <div class="setting" data-search="highlight mentions at you">
     <label class="check"><input type="checkbox" data-key="highlights.mentions"> Highlight @mentions of you</label>
@@ -277,6 +281,8 @@
   </div>
   <div class="setting" data-search="highlight sound mentions keywords play">
     <label class="check"><input type="checkbox" data-key="highlights.sound"> Play a sound on mentions and keywords</label>
+    <label class="check"><input type="checkbox" data-key="highlights.soundWhileActive"> Also play while I’m viewing chat</label>
+    <p class="hint">Choose, preview, upload and set the volume of sounds in the K panel’s Mentions tab.</p>
   </div>
   <div class="setting" data-search="first time chatters new green edge twitch">
     <label class="check"><input type="checkbox" data-key="highlights.newChatters"> Mark first-time chatters (green edge)</label>
@@ -293,7 +299,7 @@
       <p class="hint">One username per line.</p>
     </div>
   </details>
-  <button class="section-reset" type="button" data-reset-keys="highlights.enabled,highlights.myName,highlights.mentions,highlights.mods,highlights.vips,highlights.subs,highlights.streamer,highlights.keywords,highlights.sound,highlights.users,highlights.newChatters">Reset this section</button>
+  <button class="section-reset" type="button" data-reset-keys="highlights.enabled,highlights.myName,highlights.mentions,highlights.mods,highlights.vips,highlights.subs,highlights.streamer,highlights.keywords,highlights.sound,highlights.soundId,highlights.soundVolume,highlights.soundWhileActive,highlights.users,highlights.newChatters">Reset this section</button>
 </section>
 
 <!-- ================= Player ================= -->
@@ -301,7 +307,7 @@
   <h2>Player</h2>
   <div class="setting" data-search="live catch-up catchup speed up buffered behind live">
     <label class="check"><input type="checkbox" data-key="player.catchup"> Live catch-up</label>
-    <p class="hint">Speeds up a little when the stream falls behind live.</p>
+    <p class="hint">Keeps the stream close to live: speeds up a little when it falls behind, jumps to live if it is far behind, and restarts a frozen stream by itself.</p>
   </div>
   <div class="setting" data-search="start catching up buffer exceeds seconds">
     <label class="field">Start catching up when buffer exceeds (seconds)<input type="number" min="2" max="60" data-key="player.maxBuffer"></label>
@@ -309,15 +315,11 @@
   <div class="setting" data-search="jump to live edge buffer exceeds seconds hard seek">
     <label class="field">Jump to live edge when buffer exceeds (seconds)<input type="number" min="5" max="120" data-key="player.hardSeek"></label>
   </div>
-  <div class="setting" data-search="auto recover frozen stream stall recovery">
-    <label class="check"><input type="checkbox" data-key="player.stallRecovery"> Auto-recover a frozen stream</label>
-    <p class="hint">Tries to restart a frozen stream by itself.</p>
-  </div>
   <div class="setting" data-search="player toolbar hover screenshot jump to live">
     <label class="check"><input type="checkbox" data-key="player.toolbar"> Player toolbar on hover</label>
     <p class="hint">Screenshot and jump-to-live buttons when you hover the player.</p>
   </div>
-  <button class="section-reset" type="button" data-reset-keys="player.catchup,player.maxBuffer,player.hardSeek,player.stallRecovery,player.toolbar">Reset this section</button>
+  <button class="section-reset" type="button" data-reset-keys="player.catchup,player.maxBuffer,player.hardSeek,player.toolbar">Reset this section</button>
 </section>
 
 <!-- ================= Diagnostics ================= -->
@@ -350,7 +352,7 @@
 <!-- ================= Backup ================= -->
 <section class="tab-panel" data-panel="backup" role="tabpanel">
   <h2>Backup</h2>
-  <p class="note">Export leaves out your Gemini key — it stays in this browser only.</p>
+  <p class="note">Export includes your keywords, sound settings and uploaded sounds. It leaves out your Gemini key.</p>
   <p>
     <button id="export" class="btn" type="button">Export settings</button>
     <button id="import" class="btn" type="button">Import settings</button>
@@ -360,6 +362,10 @@
     <h3>Import preview</h3>
     <p id="importMeta"></p>
     <ul id="importChanges"></ul>
+    <p id="kwMode">Keywords:
+      <label><input type="radio" name="kwmode" value="merge" checked> Merge with mine</label>
+      <label><input type="radio" name="kwmode" value="replace"> Replace mine</label>
+    </p>
     <p id="importNotes" class="note"></p>
     <p>
       <button id="importApply" class="btn primary" type="button">Apply import</button>
@@ -371,6 +377,7 @@
 </section>
 
 <script src="defaults.js"></script>
+<script src="sounds.js"></script>
 <script src="options.js"></script>
 </body>
 </html>

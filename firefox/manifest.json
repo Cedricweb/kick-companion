@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Kick Companion",
-  "version": "1.2.5",
+  "version": "1.2.6",
   "description": "Kick chat and Twitch chat in one feed \u2014 unified 7TV, BTTV and FFZ emotes, live AI chat summaries, tap-to-translate, and a cleaner Kick player. Free.",
   "browser_specific_settings": {
     "gecko": {
@@ -43,6 +43,8 @@
   "background": {
     "scripts": [
       "defaults.js",
+      "sounds.js",
+      "sound-bg.js",
       "background.js"
     ]
   },
@@ -57,7 +59,18 @@
         "*://*.kick.com/*"
       ],
       "js": [
+        "keyguard.js"
+      ],
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "*://kick.com/*",
+        "*://*.kick.com/*"
+      ],
+      "js": [
         "defaults.js",
+        "sounds.js",
         "content.js"
       ],
       "css": [

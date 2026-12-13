@@ -172,7 +172,7 @@
     }
     const hasKnown = Object.keys(KVX_DEFAULTS).some((k) => raw[k] !== undefined);
     if (!hasKnown && !meta) return { ok: false, error: 'Import failed: this is not a Kick Companion settings backup.' };
-    return { ok: true, meta, settings: raw };
+    return { ok: true, meta, settings: raw, customSounds: kvxCleanSounds(parsed.customSounds) };
   }
 
   function backupChanges(next) {
@@ -224,17 +224,32 @@
     if (p.failed.length) notes.push('These values were not valid and will use defaults instead: ' + p.failed.join(', ') + '.');
     if (p.cleaned.length) notes.push('Some entries were dropped from these lists because they were not valid: ' + p.cleaned.join(', ') + '.');
     notes.push('Your Gemini key is not in this file and stays unchanged.');
+    if (p.customSounds.length) notes.push(p.customSounds.length + ' uploaded sound(s) will be added or updated.');
+    document.getElementById('kwMode').hidden = !p.hasKeywords;
+    document.querySelector('input[name=kwmode][value=merge]').checked = true;
     document.getElementById('importNotes').textContent = notes.join(' ');
     box.hidden = false;
   }
 
-  document.getElementById('export').addEventListener('click', () => {
+  const storedSounds = async () => kvxCleanSounds((await api.storage.local.get('kvxCustomSounds')).kvxCustomSounds);
+  let soundSnapshot = null;
+
+  document.getElementById('export').addEventListener('click', async () => {
+    // Read the latest persisted settings at export time. The Mentions panel
+    // can update keywords while this Options page is open; exporting its
+    // older in-memory copy would otherwise omit recently added keywords.
+    try {
+      if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; await save(); }
+      const latest = await api.storage.local.get('settings');
+      S = kvxMerge(KVX_DEFAULTS, latest.settings);
+    } catch (e) { /* retain the current in-memory settings */ }
     const safe = JSON.parse(JSON.stringify(S));
     safe.summary.geminiKey = ''; // secret: not written to backup files, ever — no opt-in, no toggle
     const version = api.runtime.getManifest().version;
     const stamped = {
       meta: { format: KVX_BACKUP_FORMAT, version, exportedAt: new Date().toISOString() },
       settings: safe,
+      customSounds: await storedSounds(),
     };
     const blob = new Blob([JSON.stringify(stamped, null, 2)], { type: 'application/json' });
     const a = document.createElement('a');
@@ -264,6 +279,8 @@
     validated.settings.summary.geminiKey = S.summary.geminiKey;
     pendingImport = {
       settings: validated.settings,
+      customSounds: parsed.customSounds,
+      hasKeywords: !!(parsed.settings.highlights && Array.isArray(parsed.settings.highlights.keywords)),
       meta: parsed.meta,
       failed: validated.failed.filter((k) => k !== 'summary.geminiKey'),
       cleaned: validated.cleaned,
@@ -277,8 +294,23 @@
   document.getElementById('importApply').addEventListener('click', async () => {
     if (!pendingImport) return;
     importSnapshot = JSON.parse(JSON.stringify(S));
-    S = pendingImport.settings;
+    const p = pendingImport;
     pendingImport = null;
+    // A backup without keywords never wipes yours; merging ignores letter case.
+    const mode = document.querySelector('input[name=kwmode]:checked').value;
+    const words = !p.hasKeywords ? S.highlights.keywords
+      : mode === 'replace' ? p.settings.highlights.keywords
+      : S.highlights.keywords.concat(p.settings.highlights.keywords);
+    const seen = new Set();
+    p.settings.highlights.keywords = words.filter((w) => !seen.has(w.toLowerCase()) && seen.add(w.toLowerCase()));
+    soundSnapshot = await storedSounds();
+    const byId = new Map(soundSnapshot.map((c) => [c.id, c]));
+    p.customSounds.forEach((c) => {
+      for (const [id, old] of byId) if (old.data === c.data) byId.delete(id);
+      byId.set(c.id, c);
+    });
+    await api.storage.local.set({ kvxCustomSounds: Array.from(byId.values()) });
+    S = p.settings;
     showImportPreview();
     document.getElementById('importUndo').hidden = false;
     render();
@@ -294,6 +326,7 @@
   document.getElementById('importUndo').addEventListener('click', async () => {
     if (!importSnapshot) return;
     S = importSnapshot;
+    if (soundSnapshot) await api.storage.local.set({ kvxCustomSounds: soundSnapshot });
     importSnapshot = null;
     document.getElementById('importUndo').hidden = true;
     render();

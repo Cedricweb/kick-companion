@@ -1,41 +1,20 @@
 {
   "manifest_version": 3,
   "name": "Kick Companion",
-  "version": "1.2.5",
-  "description": "Kick chat and Twitch chat in one feed \u2014 unified 7TV, BTTV and FFZ emotes, live AI chat summaries, tap-to-translate, and a cleaner Kick player. Free.",
-  "minimum_chrome_version": "116",
+  "version": "1.2.6",
+  "description": "Kick and Twitch chat in one feed with unified 7TV, BTTV and FFZ emotes, AI chat summaries, tap-to-translate and a cleaner player.",
   "icons": {
-    "16": "icons/icon16.png",
-    "32": "icons/icon32.png",
-    "48": "icons/icon48.png",
-    "128": "icons/icon128.png"
+    "16": "icon-16.png",
+    "32": "icon-32.png",
+    "48": "icon-48.png",
+    "128": "icon-128.png"
   },
   "permissions": [
-    "storage"
-  ],
-  "host_permissions": [
-    "*://kick.com/*",
-    "*://*.kick.com/*",
-    "https://7tv.io/*",
-    "https://gql.twitch.tv/*",
-    "wss://irc-ws.chat.twitch.tv/*",
-    "https://cdn.7tv.app/*",
-    "https://api.betterttv.net/*",
-    "https://cdn.betterttv.net/*",
-    "https://api.frankerfacez.com/*",
-    "https://cdn.frankerfacez.com/*",
-    "https://generativelanguage.googleapis.com/*",
-    "https://api.mymemory.translated.net/*"
+    "storage",
+    "offscreen"
   ],
   "background": {
-    "service_worker": "background-sw.js"
-  },
-  "action": {
-    "default_title": "Kick Companion settings",
-    "default_icon": {
-      "16": "icons/icon16.png",
-      "32": "icons/icon32.png"
-    }
+    "service_worker": "sw.js"
   },
   "content_scripts": [
     {
@@ -44,7 +23,18 @@
         "*://*.kick.com/*"
       ],
       "js": [
+        "keyguard.js"
+      ],
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "*://kick.com/*",
+        "*://*.kick.com/*"
+      ],
+      "js": [
         "defaults.js",
+        "sounds.js",
         "content.js"
       ],
       "css": [
@@ -56,5 +46,26 @@
   "options_ui": {
     "page": "options.html",
     "open_in_tab": true
+  },
+  "minimum_chrome_version": "116",
+  "host_permissions": [
+    "*://kick.com/*",
+    "*://*.kick.com/*",
+    "https://7tv.io/*",
+    "https://gql.twitch.tv/*",
+    "https://cdn.7tv.app/*",
+    "https://api.betterttv.net/*",
+    "https://cdn.betterttv.net/*",
+    "https://api.frankerfacez.com/*",
+    "https://cdn.frankerfacez.com/*",
+    "https://generativelanguage.googleapis.com/*",
+    "https://api.mymemory.translated.net/*"
+  ],
+  "action": {
+    "default_title": "Kick Companion settings",
+    "default_icon": {
+      "16": "icon-16.png",
+      "32": "icon-32.png"
+    }
   }
 }

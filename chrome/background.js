@@ -7,12 +7,13 @@ let queue = Promise.resolve();
 // when diagnostics.advanced is on.
 let diagOn = false;
 function refreshDiagFlag() {
-  getSettings().then((s) => { diagOn = !!(s.diagnostics && s.diagnostics.advanced); }).catch(() => {});
+  return getSettings().then((s) => { diagOn = !!(s.diagnostics && s.diagnostics.advanced); }).catch(() => {});
 }
-refreshDiagFlag();
+const diagReady = refreshDiagFlag();
 browser.storage.onChanged.addListener((c, area) => { if (area === 'local' && c.settings) refreshDiagFlag(); });
 
 async function addEntry(entry) {
+  await diagReady;
   if (!diagOn) return;
   const { kvxLog = [] } = await browser.storage.local.get('kvxLog');
   const key = entry.level + '|' + entry.msg;
@@ -123,6 +124,16 @@ async function twitchGql(query, variables) {
   const json = await res.json();
   if (json && json.errors && json.errors.length && !json.data) throw new Error('Twitch GQL: ' + (json.errors[0].message || 'error'));
   return json && json.data;
+}
+// Live viewers on both sides. twitch is null when that channel is not live there.
+async function combinedViewers(slug, override) {
+  const user = await twitchResolveChannel(override || slug, !!override);
+  const [data, kick] = await Promise.all([
+    twitchGql('query($l:String!){user(login:$l){stream{viewersCount}}}', { l: user.login }),
+    fetchChannel(slug).catch(() => null)
+  ]);
+  const stream = data && data.user && data.user.stream;
+  return { twitch: stream ? Number(stream.viewersCount) : null, kick: kick ? kick.viewers : null };
 }
 // Kick writes an underscore of a Twitch name as a hyphen.
 function twitchLoginCandidates(slug) {
@@ -346,11 +357,21 @@ function buildParts(text, rawEmotes, sets, userSet, diag, extra) {
   return parts;
 }
 
+// MV3: the service worker is stopped after ~30 s without extension API activity. While a Twitch connection is open,
+// a cheap API call every 20 s keeps it alive; the content script also re-sends a start request (kvxMergedTwitchPing)
+// so a worker that was restarted anyway reconnects by itself.
+let keepAliveTimer = null;
+function updateKeepAlive() {
+  if (mergedTwitch.size && !keepAliveTimer) keepAliveTimer = setInterval(() => { try { chrome.runtime.getPlatformInfo(() => {}); } catch (_) { /* ignore */ } }, 20000);
+  else if (!mergedTwitch.size && keepAliveTimer) { clearInterval(keepAliveTimer); keepAliveTimer = null; }
+}
+
 function stopMerged(tabId) {
   const c = mergedTwitch.get(tabId); mergedTwitch.delete(tabId);
   if (!c) return;
   c.stopped = true; clearTimeout(c.connectTimer); clearTimeout(c.retryTimer); clearTimeout(c.sevenTvTimer); clearTimeout(c.extraRetryTimer);
   try { c.ws && c.ws.close(); } catch (_) { /* already closed */ }
+  updateKeepAlive();
 }
 
 async function startMerged(tabId, slug, twitchName) {
@@ -368,6 +389,7 @@ async function startMerged(tabId, slug, twitchName) {
       diagnostics: { badgeTags: new Set(), badgeMatched: new Set(), badgeUnmatched: new Set(), emoteCandidates: new Set(), emoteDetected: new Set(), emoteMatched: new Set(), emoteUnmatched: new Set() } }
   };
   mergedTwitch.set(tabId, conn);
+  updateKeepAlive();
   const st = conn.state;
   const alive = () => !conn.stopped && mergedTwitch.get(tabId) === conn;
   const report = () => {
@@ -670,7 +692,7 @@ async function startMerged(tabId, slug, twitchName) {
   }
   connect();
 }
-browser.tabs.onRemoved.addListener(stopMerged);
+browser.tabs.onRemoved.addListener((tabId) => stopMerged(tabId));
 
 /* ---------- Chat summary (1.12.29, rebuilt 1.2.2) ----------
    The tab collects the last 2 minutes of chat and asks for a 3-6 sentence
@@ -814,24 +836,33 @@ async function translateText(text) {
   return { ok: true, text: out.slice(0, 2000) };
 }
 
-browser.runtime.onMessage.addListener((msg, sender) => {
-  if (msg && msg.type === 'kvxMergedTwitchStart' && sender.tab) { startMerged(sender.tab.id, msg.channel, msg.twitch); return Promise.resolve({ok:true});
-  } else if (msg && msg.type === 'kvxMergedTwitchStop' && sender.tab) { stopMerged(sender.tab.id); return Promise.resolve({ok:true});
+browser.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  const answer = (promise) => { Promise.resolve(promise).then(sendResponse, (e) => sendResponse({ ok: false, error: (e && e.message) || String(e) })); return true; };
+  if (msg && msg.target === 'offscreen') return undefined; // for the audio page, not for us
+  if (msg && msg.type === 'kvxMergedTwitchStart' && sender.tab) { startMerged(sender.tab.id, msg.channel, msg.twitch); sendResponse({ ok: true }); return undefined;
+  } else if (msg && msg.type === 'kvxMergedTwitchPing' && sender.tab) {
+    // heartbeat from the tab: reconnect if the worker was restarted and lost the connection
+    const c = mergedTwitch.get(sender.tab.id);
+    if (!c || c.slug !== String(msg.channel || '').toLowerCase().replace(/[^a-z0-9_-]/g, '')) startMerged(sender.tab.id, msg.channel, msg.twitch);
+    sendResponse({ ok: true }); return undefined;
+  } else if (msg && msg.type === 'kvxMergedTwitchStop' && sender.tab) { stopMerged(sender.tab.id); sendResponse({ ok: true }); return undefined;
   } else if (msg && msg.type === 'openOptions') {
-    browser.runtime.openOptionsPage();
+    browser.runtime.openOptionsPage(); return undefined;
   } else if (msg && msg.type === 'log' && msg.entry) {
-    queue = queue.then(() => addEntry(msg.entry)).catch(() => {});
+    queue = queue.then(() => addEntry(msg.entry)).catch(() => {}); return undefined;
   } else if (msg && msg.type === 'kvxChatSummary' && msg.channel && (Array.isArray(msg.messages) || msg.extraction || Array.isArray(msg.sample))) {
-    return summarizeChat(String(msg.channel), { extraction: msg.extraction || null, sample: msg.sample || null, messages: msg.messages || null }, { model: msg.model, context: msg.context });
+    return answer(summarizeChat(String(msg.channel), { extraction: msg.extraction || null, sample: msg.sample || null, messages: msg.messages || null }, { model: msg.model, context: msg.context }));
   } else if (msg && msg.type === 'kvxTranslate' && typeof msg.text === 'string') {
-    return translateText(String(msg.text));
+    return answer(translateText(String(msg.text)));
+  } else if (msg && msg.type === 'kvxViewers' && msg.slug) {
+    return answer(combinedViewers(String(msg.slug), String(msg.twitch || '')).then((data) => ({ ok: true, data }), (e) => ({ ok: false, error: e.message })));
   } else if (msg && msg.type === 'channelInfo' && msg.slug) {
-    return fetchChannel(String(msg.slug)).then((data) => ({ ok: true, data }), (e) => ({ ok: false, error: e.message }));
+    return answer(fetchChannel(String(msg.slug)).then((data) => ({ ok: true, data }), (e) => ({ ok: false, error: e.message })));
   }
   return undefined;
 });
 
-browser.browserAction.onClicked.addListener(() => {
+browser.action.onClicked.addListener(() => {
   browser.runtime.openOptionsPage();
 });
 

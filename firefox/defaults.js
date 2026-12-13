@@ -18,8 +18,10 @@ const KVX_DEFAULTS = {
     subs: false,
     streamer: true,
     keywords: [],
-    sound: false,
+    sound: true, // mention sounds not muted
+    soundId: 'spark',
     soundVolume: 50,
+    soundWhileActive: false,
     users: [],
     newChatters: false
   },
@@ -66,10 +68,9 @@ const KVX_DEFAULTS = {
     target: 'en'
   },
   player: {
-    catchup: true,
+    catchup: true, // (1.2.6) 'Live catch-up' also covers restarting a frozen stream (the old stallRecovery setting was merged into it)
     maxBuffer: 6,
     hardSeek: 20,
-    stallRecovery: true,
     toolbar: true
   }
 };

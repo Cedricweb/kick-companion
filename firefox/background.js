@@ -124,6 +124,16 @@ async function twitchGql(query, variables) {
   if (json && json.errors && json.errors.length && !json.data) throw new Error('Twitch GQL: ' + (json.errors[0].message || 'error'));
   return json && json.data;
 }
+// Live viewers on both sides. twitch is null when that channel is not live there.
+async function combinedViewers(slug, override) {
+  const user = await twitchResolveChannel(override || slug, !!override);
+  const [data, kick] = await Promise.all([
+    twitchGql('query($l:String!){user(login:$l){stream{viewersCount}}}', { l: user.login }),
+    fetchChannel(slug).catch(() => null)
+  ]);
+  const stream = data && data.user && data.user.stream;
+  return { twitch: stream ? Number(stream.viewersCount) : null, kick: kick ? kick.viewers : null };
+}
 // Kick writes an underscore of a Twitch name as a hyphen.
 function twitchLoginCandidates(slug) {
   const s = String(slug || '').toLowerCase().replace(/[^a-z0-9_-]/g, '');
@@ -825,6 +835,8 @@ browser.runtime.onMessage.addListener((msg, sender) => {
     return summarizeChat(String(msg.channel), { extraction: msg.extraction || null, sample: msg.sample || null, messages: msg.messages || null }, { model: msg.model, context: msg.context });
   } else if (msg && msg.type === 'kvxTranslate' && typeof msg.text === 'string') {
     return translateText(String(msg.text));
+  } else if (msg && msg.type === 'kvxViewers' && msg.slug) {
+    return combinedViewers(String(msg.slug), String(msg.twitch || '')).then((data) => ({ ok: true, data }), (e) => ({ ok: false, error: e.message }));
   } else if (msg && msg.type === 'channelInfo' && msg.slug) {
     return fetchChannel(String(msg.slug)).then((data) => ({ ok: true, data }), (e) => ({ ok: false, error: e.message }));
   }

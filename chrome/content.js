@@ -59,6 +59,10 @@
   let countQuietUntil = Date.now() + 2000; // ignore the chat backlog that loads with the page
   let activityStart = Date.now();
   const mentions = [];
+  const MENTION_STORAGE_KEY = 'kvxMentionHistory';
+  const MENTION_MAX = 100;
+  const MENTION_TTL = 7 * 24 * 60 * 60 * 1000;
+  let mentionSaveChain = Promise.resolve();
   let unread = 0;
   let mentionsDirty = false;
 
@@ -127,7 +131,7 @@
   };
 
   window.addEventListener('error', (ev) => {
-    if (ev.filename && ev.filename.indexOf('moz-extension') !== -1) {
+    if (ev.filename && (ev.filename.indexOf('chrome-extension') !== -1 || ev.filename.indexOf('moz-extension') !== -1)) {
       log('error', 'Uncaught: ' + ev.message, { where: ev.filename.split('/').pop() + ':' + ev.lineno });
     }
   });
@@ -456,24 +460,28 @@
     }).filter(Boolean);
   }
 
+  // Highlight keywords match whole words only ("ice" must not match "police"); letter case is ignored.
+  // Muted words keep the looser compile() matching.
+  function compileKeywords(list) {
+    return compile(list).map((p) => {
+      const word = p.re ? '' : p.t.trim();
+      return p.re ? p : word && { re: new RegExp('(?<![\\p{L}\\p{M}\\p{N}_])' + escapeRe(word) + '(?![\\p{L}\\p{M}\\p{N}_])', 'iu') };
+    }).filter(Boolean);
+  }
+
   function hit(list, text) {
     const low = text.toLowerCase();
     return list.some((p) => (p.re ? p.re.test(text) : low.includes(p.t)));
   }
 
-  let audioCtx = null;
-  function beep() {
-    try {
-      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
-      const o = audioCtx.createOscillator();
-      const g = audioCtx.createGain();
-      o.frequency.value = 880;
-      g.gain.value = Math.max(0, Math.min(100, Number(S.highlights.soundVolume) || 0)) / 1000;
-      o.connect(g);
-      g.connect(audioCtx.destination);
-      o.start();
-      o.stop(audioCtx.currentTime + 0.12);
-    } catch (e) { /* audio may be blocked until the page has had a click */ }
+  // The background page plays the sound, so only one plays across all tabs.
+  function mentionSound(row) {
+    const onScreen = row.getClientRects().length > 0 || !!(feedEl && feedEl.getClientRects().length);
+    const active = document.visibilityState === 'visible' && document.hasFocus() && onScreen;
+    send({ type: 'kvxMentionSound', active });
+  }
+  function send(msg) {
+    try { const p = api.runtime.sendMessage(msg); if (p && p.catch) p.catch(() => {}); } catch (e) { /* extension reloaded */ }
   }
 
   /* ---------- chat ---------- */
@@ -670,7 +678,8 @@
       return;
     }
 
-    if (!h.enabled) return;
+    // Mentions and keyword alerts are independent of the visual Highlights
+    // master switch. That switch controls highlight styling only.
 
     const own = !!rules.mention && lowUser === myNameNow().toLowerCase();
     const isStreamer = /broadcaster|streamer|\bhost\b|hostbadge|owner/.test(badges);
@@ -678,7 +687,10 @@
     const isVip = /vip/.test(badges);
     const isFriend = rules.friends.has(lowUser);
     const kw = hit(rules.keywords, text);
-    const men = !!(h.mentions && rules.mention && !own && rules.mention.test(text));
+    const mentionName = myNameNow();
+    const plainNameMention = mentionName ? new RegExp('(^|[^a-z0-9_])' + escapeRe(mentionName) + '(?=$|[^a-z0-9_])', 'i').test(text) : false;
+    const replyToMe = mentionName ? isReplyToMe(el, mentionName) : false;
+    const men = !!(h.mentions && mentionName && !own && (plainNameMention || replyToMe));
     // (1.12.24) No first-time highlight on Kick rows: Kick has no first-time
     // signal, so the old session-first guess is gone. Twitch rows get it
     // instead, from Twitch's first-msg tag (see twitchFlags).
@@ -694,9 +706,10 @@
       const hls = Array.from(el.classList).filter((c) => c.startsWith('kvx-hl-'));
       if (hls.length) stats.highlighted += 1;
       hls.forEach((c) => bump('highlight:' + c.slice(7)));
-      if ((kw || men) && h.sound && Date.now() > quietUntil) beep();
-      if (fresh && !own && (men || kw)) addMention(el, user, text, men ? 'mention' : 'keyword');
     }
+    // Alerts/history are a separate feature: never gate them on Highlights.
+    if (fresh && !own && (kw || men) && Date.now() > quietUntil) mentionSound(el);
+    if (fresh && !own && (men || kw)) addMention(el, user, text, men ? 'mention' : 'keyword');
 
   }
 
@@ -916,7 +929,7 @@
 
   function playerTick() {
     const p = S.player;
-    if (!p.catchup && !p.stallRecovery) return;
+    if (!p.catchup) return;
     const v = mainVideo();
     if (!v || v.paused || v.ended) {
       stuckSince = 0;
@@ -929,7 +942,7 @@
       stuckSince = 0;
     } else {
       stuckSince = stuckSince || Date.now();
-      if (p.stallRecovery && Date.now() - stuckSince > 8000) {
+      if (Date.now() - stuckSince > 8000) { // (1.2.6) part of Live catch-up
         const b = v.buffered;
         if (b.length && b.end(b.length - 1) - v.currentTime > 0.5) v.currentTime = b.end(b.length - 1) - 0.5;
         log('info', 'Stall recovery triggered', { buffered: b.length }, false);
@@ -964,7 +977,7 @@
   const TOGGLE_GROUPS = [
     ['Chat', [
       ['filters.enabled', 'Chat filtering'],
-      ['highlights.enabled', 'Highlights'],
+      ['highlights.enabled', 'Visual highlights'],
       ['chat.compact', 'Compact chat']
     ]],
     ['Filtering', [
@@ -974,8 +987,7 @@
     ]],
     ['Highlights', [
       ['highlights.mentions', '@mentions of you', 'Needs your username in All settings'],
-      ['highlights.newChatters', 'Mark first-time chatters', 'Twitch only — Kick has no first-time signal'],
-      ['highlights.sound', 'Sound on mentions and keywords']
+      ['highlights.newChatters', 'Mark first-time chatters', 'Twitch only — Kick has no first-time signal']
     ]],
     ['Chat tools', [
       ['deletedMessages.enabled', 'Log deleted messages', 'In the moderation log, with the original text'],
@@ -984,14 +996,13 @@
       ['chat.combinedTwitchChat', 'Combined Twitch chat', 'Merge matching Twitch messages into Kick’s chat feed; read-only and off by default'],
       ['chat.twitchEvents', 'Twitch event rows', 'Subs, gifts and raids in the combined feed (moderation has its own log)'],
       ['chat.twitchColorblind', 'Colour-blind-safe Twitch names', 'High-contrast name palette and underlined names on Twitch rows'],
-      ['combo.enabled', 'Emote combo', 'Combined chat: combo badge when 10 people send the same emote in 2 seconds'],
+      ['combo.enabled', 'Emote combo (experimental)', 'Combined chat: combo badge when 10 people send the same emote in 2 seconds'],
       ['chat.collapseRepeats', 'Collapse repeated messages', 'Same message 5+ times in 10s shows once with a count'],
       ['translate.enabled', 'Tap to translate', 'Tap a message in the combined feed to translate it to English; tap again for the original (free, no key)'],
       ['summary.enabled', 'Chat summary', 'Pinned AI summary of the mood, topics and repeated questions in chat, refreshed every 2 min']
     ]],
     ['Player', [
-      ['player.catchup', 'Live catch-up'],
-      ['player.stallRecovery', 'Auto-recover stalls'],
+      ['player.catchup', 'Live catch-up', 'Speeds up when behind live, jumps to live if far behind, restarts a frozen stream'],
       ['player.toolbar', 'Player toolbar', 'Hover the video']
     ]],
     ['Page', [
@@ -1010,6 +1021,55 @@
   };
 
   let ui = null;
+
+  /* mention sounds */
+
+  async function loadSounds() {
+    try { return kvxCleanSounds((await api.storage.local.get('kvxCustomSounds')).kvxCustomSounds); } catch (e) { return []; }
+  }
+
+  async function renderLastSound() {
+    try {
+      const last = (await api.storage.local.get('kvxSoundLast')).kvxSoundLast;
+      if (ui && last) ui.root.getElementById('slast').textContent = 'Last mention (' + new Date(last.t).toTimeString().slice(0, 8) + '): ' + last.outcome;
+    } catch (e) { /* extension reloaded */ }
+  }
+
+  let soundRender = 0;
+  async function renderSounds() {
+    const mine = ++soundRender;
+    const custom = await loadSounds();
+    if (!ui || mine !== soundRender) return;
+    const host = ui.root.getElementById('slist');
+    const all = KVX_SOUNDS.concat(custom);
+    const chosen = all.some((s) => s.id === S.highlights.soundId) ? S.highlights.soundId : 'spark';
+    const button = (text, title, fn) => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'play'; b.textContent = text; b.title = title;
+      b.addEventListener('click', fn);
+      return b;
+    };
+    host.textContent = '';
+    all.forEach((s) => {
+      const row = document.createElement('div');
+      row.className = 'snd';
+      const label = document.createElement('label');
+      const radio = document.createElement('input');
+      radio.type = 'radio'; radio.name = 'kvx-sound'; radio.checked = s.id === chosen;
+      radio.addEventListener('change', () => saveSoundChoice(s.id));
+      label.append(radio, s.name);
+      row.append(label, button('▶', 'Preview ' + s.name, () => api.runtime.sendMessage({ type: 'kvxPreviewSound', id: s.id, volume: Number(ui.root.getElementById('sv').value) })
+        .then((r) => { if (r && r.error) flash('Could not play: ' + r.error); }, () => flash('Reload this tab and try again'))));
+      if (s.data) row.append(button('×', 'Delete ' + s.name, async () => {
+        await api.storage.local.set({ kvxCustomSounds: (await loadSounds()).filter((c) => c.id !== s.id) });
+        if (S.highlights.soundId === s.id) saveSoundChoice('spark');
+        renderSounds();
+      }));
+      host.appendChild(row);
+    });
+    ui.root.getElementById('smute').checked = !S.highlights.sound;
+    renderLastSound();
+  }
 
   /* mentions list */
 
@@ -1032,7 +1092,10 @@
       empty.textContent = 'Nothing yet';
       list.appendChild(empty);
     }
-    mentions.slice().reverse().forEach((m) => {
+    const more = ui.root.getElementById('mmore');
+    more.hidden = mentions.length <= 5;
+    more.textContent = ui.allMentions ? 'Show latest 5' : 'Show all ' + mentions.length;
+    mentions.slice(ui.allMentions ? 0 : -5).reverse().forEach((m) => {
       const row = document.createElement('div');
       row.className = 'm ' + m.kind;
       const time = new Date(m.t).toTimeString().slice(0, 5);
@@ -1041,11 +1104,11 @@
       row.append(time + ' ', who, ': ' + m.text);
       row.addEventListener('click', () => {
         if (m.el && m.el.isConnected) {
-          m.el.scrollIntoView({ block: 'center' });
+          m.el.scrollIntoView({ block: 'center', behavior: 'smooth' });
           m.el.classList.add('kvx-flash');
           setTimeout(() => m.el.classList.remove('kvx-flash'), 1500);
         } else {
-          row.title = 'This message has scrolled out of chat';
+          flashMentionNote('This message is no longer in the current chat.');
         }
       });
       list.appendChild(row);
@@ -1053,9 +1116,39 @@
     mentionsDirty = false;
   }
 
+  function flashMentionNote(message) {
+    if (!ui) return;
+    const note = ui.root.getElementById('mention-note');
+    if (!note) return;
+    note.textContent = message;
+    note.hidden = false;
+    clearTimeout(note._timer);
+    note._timer = setTimeout(() => { note.hidden = true; }, 2800);
+  }
+
+  function persistMentions() {
+    const cutoff = Date.now() - MENTION_TTL;
+    const serial = mentions.filter((m) => m.t >= cutoff).slice(-MENTION_MAX)
+      .map(({ t, user, text, kind, channel }) => ({ t, user, text, kind, channel: channel || '' }));
+    mentionSaveChain = mentionSaveChain.then(() => api.storage.local.set({ [MENTION_STORAGE_KEY]: serial })).catch(() => {});
+  }
+
+  async function loadMentions() {
+    try {
+      const stored = await api.storage.local.get(MENTION_STORAGE_KEY);
+      const cutoff = Date.now() - MENTION_TTL;
+      const rows = Array.isArray(stored[MENTION_STORAGE_KEY]) ? stored[MENTION_STORAGE_KEY] : [];
+      rows.filter((m) => m && Number.isFinite(m.t) && m.t >= cutoff && typeof m.text === 'string')
+        .slice(-MENTION_MAX).forEach((m) => mentions.push({ t: m.t, user: String(m.user || '?'), text: m.text.slice(0, 200), kind: m.kind === 'mention' ? 'mention' : 'keyword', channel: String(m.channel || ''), el: null }));
+      if (ui) { renderMentions(); updateBadge(); }
+      if (rows.length !== mentions.length) persistMentions();
+    } catch (_) {}
+  }
+
   function addMention(el, user, text, kind) {
-    mentions.push({ t: Date.now(), user, text: text.slice(0, 200), kind, el });
-    if (mentions.length > 50) mentions.shift();
+    mentions.push({ t: Date.now(), user, text: text.slice(0, 200), kind, channel: location.pathname, el });
+    if (mentions.length > MENTION_MAX) mentions.shift();
+    persistMentions();
     unread += 1;
     mentionsDirty = true;
     if (ui) {
@@ -1068,6 +1161,7 @@
     mentions.length = 0;
     unread = 0;
     mentionsDirty = true;
+    persistMentions();
     if (ui) {
       renderMentions();
       updateBadge();
@@ -1153,6 +1247,19 @@
   // Writes only the keys this tab changed on top of what is stored now, so a stale copy in this tab (or in the options page)
   // can never overwrite another change. The storage listener then brings S back in line with what was stored.
   let savedFlat = null, saveChain = Promise.resolve();
+  // Sound selection is a narrow update. Merge it into the latest stored
+  // settings instead of writing a potentially stale in-memory Highlights
+  // object over keywords that may have been edited in the Mentions panel.
+  function saveSoundChoice(id) {
+    S.highlights.soundId = id;
+    saveChain = saveChain.then(async () => {
+      const st = await api.storage.local.get('settings');
+      const fresh = kvxMerge(KVX_DEFAULTS, st.settings);
+      fresh.highlights.soundId = id;
+      await api.storage.local.set({ settings: fresh });
+      savedFlat = flatten(fresh, '', {});
+    }).catch(() => {});
+  }
   function saveSettings() {
     try {
       const cur = flatten(S, '', {});
@@ -1174,16 +1281,14 @@
     ui.root.querySelectorAll('input[type=checkbox][data-key]').forEach((cb) => {
       cb.checked = !!getP(S, cb.dataset.key);
     });
+    const fsEl = ui.root.getElementById('fs');
+    if (fsEl && ui.root.activeElement !== fsEl) { fsEl.value = String(S.chat.fontScale || 100); ui.root.getElementById('fsv').textContent = fsEl.value + '%'; }
     const svEl = ui.root.getElementById('sv');
     if (svEl && ui.root.activeElement !== svEl) {
       svEl.value = String(S.highlights.soundVolume);
       ui.root.getElementById('svv').textContent = svEl.value + '%';
     }
-    const fsEl = ui.root.getElementById('fs');
-    if (fsEl && ui.root.activeElement !== fsEl) {
-      fsEl.value = String(S.chat.fontScale || 100);
-      ui.root.getElementById('fsv').textContent = fsEl.value + '%';
-    }
+    ui.root.getElementById('smute').checked = !S.highlights.sound;
     ui.root.getElementById('stats').textContent =
       'Hidden ' + stats.hidden + '  ·  Highlighted ' + stats.highlighted;
     const top = Array.from(userLog.values()).sort((a, b) => b.count - a.count).slice(0, 3)
@@ -1612,7 +1717,7 @@
         .tab .cnt { margin-left: 4px; padding: 0 5px; border-radius: 8px; background: var(--kick); color: #111; font-size: 10px; font-weight: 700; }
         .tab .cnt:empty { display: none; }
         .tab.dot::after { content: ''; position: absolute; top: 5px; right: 8px; width: 6px; height: 6px; border-radius: 50%; background: #53fc18; box-shadow: 0 0 8px #53fc18; }
-        .body { flex: 1; min-height: 0; overflow: auto; padding: 10px 14px 12px; scrollbar-width: thin; scrollbar-color: #333 transparent; }
+        .body { flex: 1; min-height: 0; overflow: auto; padding: 10px 14px 12px; scrollbar-width: thin; scrollbar-color: #333 transparent; overscroll-behavior: contain; }
         .pane[hidden] { display: none; }
         .foot { min-height: 28px; padding: 6px 14px; border-top: 1px solid var(--hair); font-size: 11px; color: var(--mut);
                 display: flex; align-items: center; justify-content: space-between; gap: 8px; }
@@ -1662,9 +1767,19 @@
         button.sm:hover { background: #f2f2f2; }
         button.sm:active { transform: translateY(2px); box-shadow: 0 0 0 1px #000, 0 0 10px rgba(255,255,255,.1), 0 0 0 #9a9a9b, 0 1px 3px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,255,255,.8); }
         button.wide { width: 100%; margin-top: 9px; text-align: left; display: flex; align-items: center; gap: 8px; padding: 9px 12px; }
+        button.wide[hidden] { display: none; }
         button.wide span { color: #6a6b6c; font-size: 11px; margin-left: auto; font-family: "Geist Mono", ui-monospace, monospace; }
         .sec { display: flex; justify-content: space-between; align-items: center; margin: 2px 0 8px; font-size: 12.5px; font-weight: 500; }
-        #mlist, #dlist { max-height: 300px; overflow: auto; }
+        #dlist { max-height: 300px; overflow: auto; }
+        #mlist { margin-top: 6px; }
+        .grp.act { display: flex; justify-content: space-between; align-items: center; }
+        #mkeywords { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+        #mkeywords button, .play { border: 1px solid var(--hair2); border-radius: 999px; background: rgba(255,255,255,.06); color: #fff; font-size: 12px; padding: 4px 10px; cursor: pointer; }
+        #mkeywords button:hover, .play:hover { background: rgba(255,255,255,.14); }
+        .snd { display: flex; align-items: center; gap: 8px; padding: 5px 8px; margin: 0 -8px; border-radius: 9px; font-weight: 500; }
+        .snd:hover { background: rgba(255,255,255,.05); }
+        .snd label { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; cursor: pointer; white-space: nowrap; overflow: hidden; }
+        .snd input { accent-color: #53fc18; margin: 0; }
         .m { padding: 7px 6px 7px 10px; margin-bottom: 4px; border-radius: 8px; background: rgba(255,255,255,.03); border: 1px solid var(--hair);
              border-left: 3px solid #53fc18; font-size: 12px; cursor: pointer; word-break: break-word; color: rgba(255,255,255,.88); }
         .m.mention { border-left-color: #8dff5e; }
@@ -1696,30 +1811,32 @@
           <div class="pane" data-pane="quick">
             <div id="find"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="fq" type="text" placeholder="Search settings" autocomplete="off" spellcheck="false"><span class="chip">/</span></div>
             ${groupsHtml}
-              <div class="hint">Evens out loud spikes (shouting, alerts) so you can keep the volume low. Starts after your first click on the page.</div></div>
-            <div class="g"><div class="grp">Chat text size</div>
-              <div class="slider">
-                <div class="top"><span>Size</span><span><output id="fsv">100%</output> <button class="sm" id="fsr" title="Reset to 100%" style="padding:1px 7px">Reset</button></span></div>
-                <input type="range" id="fs" min="70" max="160" step="5" value="100">
-              </div></div>
-            <div class="g"><div class="grp">Mention sound volume</div>
-              <div class="slider">
-                <div class="top"><span>Volume</span><span><output id="svv">50%</output> <button class="sm" id="svt" title="Play the sound" style="padding:1px 7px">Test</button></span></div>
-                <input type="range" id="sv" min="0" max="100" step="5" value="50">
-              </div></div>
+            <div class="g"><div class="grp">Chat text size</div><div class="slider"><div class="top"><span>Size</span><span><output id="fsv">100%</output> <button class="sm" id="fsr" title="Reset to 100%" style="padding:1px 7px">Reset</button></span></div><input type="range" id="fs" min="70" max="160" step="5" value="100"></div></div>
             <div id="nores">No setting matches.</div>
-            <div id="stats"></div>
-            <div id="sess"></div>
           </div>
           <div class="pane" data-pane="mentions" hidden>
-            <div class="sec"><span>Mentions &amp; keywords</span><button class="sm" id="mclear">Clear</button></div>
+            <div class="grp act"><span>Mention history</span><button class="sm" id="mclear">Clear</button></div>
+            <div id="mention-note" class="hint" hidden></div>
             <div id="mlist"></div>
+            <button class="sm wide" id="mmore" type="button" hidden></button>
+            <div class="g"><div class="grp">Keywords</div><div class="row"><input type="text" id="mkeyword" placeholder="Add a keyword…" maxlength="60"><button class="sm" id="mkeywordadd">Add</button></div>
+              <div class="hint">Keyword matches appear in the history and are highlighted in chat.</div><div id="mkeywords"></div></div>
+            <div class="g"><div class="grp">Mention sounds</div>
+              <label class="sw"><span class="lt">Mute mention sounds</span><input type="checkbox" id="smute"><i class="track"></i></label>
+              <label class="sw"><span class="lt">Play while I’m viewing chat<small>Off: only when the chat or tab is inactive</small></span><input type="checkbox" data-key="highlights.soundWhileActive"><i class="track"></i></label>
+              <div class="slider"><div class="top"><span>Volume</span><span><output id="svv">50%</output></span></div>
+                <input type="range" id="sv" min="0" max="100" step="5" value="50"></div>
+              <div id="slist"></div>
+              <div class="hint" id="slast"></div>
+              <button class="sm wide" id="supload" type="button">Upload audio…</button><input type="file" id="sfile" accept="audio/*" hidden>
+              <div class="hint">Up to 1 MB per file. Uploaded files stay on this device.</div></div>
           </div>
           <div class="pane" data-pane="tools" hidden>
             <button class="sm wide" id="search">Search chat <span>this session</span></button>
             <button class="sm wide" id="modlog">Moderation log <span>this session</span></button>
             <button class="sm wide" id="export">Save chat log <span>.txt</span></button>
             <button class="sm wide" id="capture">Run self-check + capture <span>for the report</span></button>
+            <div id="stats"></div><div id="sess"></div>
             <div class="grp" style="margin-top:14px">Add a note to the log</div>
             <div class="row"><input id="note" type="text" placeholder="Note for the log…" maxlength="300">
               <button class="sm" id="addNote">Add</button></div>
@@ -1743,6 +1860,7 @@
         t.setAttribute('aria-selected', on ? 'true' : 'false');
       });
       root.querySelectorAll('.pane').forEach((pn) => { pn.hidden = pn.dataset.pane !== name; });
+      root.querySelector('.body').scrollTop = 0;
       if (name === 'mentions') renderMentions();
       positionPanel();
     };
@@ -1763,6 +1881,7 @@
       updateBadge();
     };
     root.getElementById('mclear').addEventListener('click', clearMentions);
+    root.getElementById('mmore').addEventListener('click', () => { ui.allMentions = !ui.allMentions; renderMentions(); });
     root.getElementById('search').addEventListener('click', () => { setOpen(false); openSearch(); });
     root.getElementById('modlog').addEventListener('click', () => { // (1.2.3) open the moderation log from the K panel
       setOpen(false);
@@ -1795,16 +1914,13 @@
     const fs = root.getElementById('fs');
     const fsv = root.getElementById('fsv');
     let fsTimer = 0;
+    fs.value = String(S.chat.fontScale || 100); fsv.textContent = fs.value + '%';
     fs.addEventListener('input', () => {
-      fsv.textContent = fs.value + '%';
-      clearTimeout(fsTimer);
-      fsTimer = setTimeout(() => { S.chat.fontScale = Number(fs.value); saveSettings(); }, 150);
+      fsv.textContent = fs.value + '%'; clearTimeout(fsTimer);
+      fsTimer = setTimeout(() => { S.chat.fontScale = Number(fs.value); saveSettings(); applySettings(); }, 150);
     });
     root.getElementById('fsr').addEventListener('click', () => {
-      fs.value = '100';
-      fsv.textContent = '100%';
-      S.chat.fontScale = 100;
-      saveSettings();
+      fs.value = '100'; fsv.textContent = '100%'; S.chat.fontScale = 100; saveSettings(); applySettings();
     });
 
     const sv = root.getElementById('sv');
@@ -1815,10 +1931,50 @@
       clearTimeout(svTimer);
       svTimer = setTimeout(() => { S.highlights.soundVolume = Number(sv.value); saveSettings(); }, 150);
     });
-    root.getElementById('svt').addEventListener('click', () => {
-      S.highlights.soundVolume = Number(sv.value);
-      beep();
+    root.getElementById('smute').addEventListener('change', (e) => { S.highlights.sound = !e.target.checked; saveSettings(); });
+    const sfile = root.getElementById('sfile');
+    root.getElementById('supload').addEventListener('click', () => sfile.click());
+    sfile.addEventListener('change', async () => {
+      const f = sfile.files[0];
+      sfile.value = '';
+      if (!f) return;
+      if (f.size > KVX_SOUND_MAX_BYTES) { flash('File is larger than 1 MB'); return; }
+      if (!/^(audio\/|video\/(ogg|webm)|application\/ogg)/.test(f.type) || !new Audio().canPlayType(f.type)) { flash('This browser cannot play that file'); return; }
+      try {
+        const data = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(f); });
+        const list = await loadSounds();
+        let item = list.find((c) => c.data === data);
+        if (!item) { item = { id: 'c_' + Date.now().toString(36), name: f.name.slice(0, 60), data }; list.push(item); await api.storage.local.set({ kvxCustomSounds: list }); }
+        saveSoundChoice(item.id); renderSounds(); flash('Sound added');
+      } catch (e) { flash('Could not save that file'); }
     });
+    renderSounds();
+
+    function renderMentionKeywords() {
+      const host = root.getElementById('mkeywords');
+      if (!host) return;
+      host.textContent = '';
+      (Array.isArray(S.highlights.keywords) ? S.highlights.keywords : []).forEach((word) => {
+        const chip = document.createElement('button');
+        chip.className = 'sm'; chip.type = 'button'; chip.textContent = word + ' ×';
+        chip.title = 'Remove keyword ' + word;
+        chip.addEventListener('click', () => {
+          S.highlights.keywords = S.highlights.keywords.filter((x) => x.toLowerCase() !== word.toLowerCase());
+          saveSettings(); applySettings(); renderMentionKeywords();
+        });
+        host.appendChild(chip);
+      });
+    }
+    root.getElementById('mkeywordadd').addEventListener('click', () => {
+      const input = root.getElementById('mkeyword');
+      const word = input.value.trim();
+      if (!word) return;
+      if (!S.highlights.keywords.some((x) => x.toLowerCase() === word.toLowerCase())) S.highlights.keywords.push(word);
+      input.value = ''; saveSettings(); applySettings(); renderMentionKeywords(); flash('Keyword added');
+    });
+    root.getElementById('mkeyword').addEventListener('keydown', (e) => { if (e.key === 'Enter') root.getElementById('mkeywordadd').click(); });
+    ui.renderKeywords = renderMentionKeywords;
+    renderMentionKeywords();
 
     // Settings search: hides non-matching switches and empty groups.
     const fq = root.getElementById('fq');
@@ -2402,8 +2558,13 @@
     if (r.width < 200) return false;
     const parent = hostParent();
     if (tb.host.parentNode !== parent) parent.appendChild(tb.host);
+    // (1.2.5) No toolbar on the minimized (mini) player: it sits over the X (close) button in the top-right corner. The mini player is the one that
+    // floats on any page that is not a channel page, or a small video on a channel page.
+    if (pageKind() !== 'channel' || r.width < 480) return false;
     tb.host.style.top = Math.max(4, r.top + 8) + 'px';
     tb.host.style.right = Math.max(4, window.innerWidth - r.right + 8) + 'px';
+    tb.host.style.left = 'auto';
+    tb.host.style.transform = '';
     return true;
   }
 
@@ -2432,7 +2593,7 @@
     }
     if (!tb) mountToolbar();
     if (tb.bar.classList.contains('show')) {
-      positionToolbar(v);
+      if (!positionToolbar(v)) tb.bar.classList.remove('show'); // went to the mini player
       if (Date.now() - tbShownAt > 2500) tb.bar.classList.remove('show');
     }
   }
@@ -2468,6 +2629,77 @@
       const p = api.runtime.sendMessage({ type: 'channelInfo', slug });
       if (p && p.then) p.then((res) => { channelInfo = res && res.ok ? res.data : null; }).catch(() => {});
     } catch (e) { /* extension reloaded */ }
+  }
+
+  /* ---------- combined viewers: Kick's "17,162 watching" line gets "(Kick + Twitch)" ---------- */
+  let cvData = null, cvSlug = '', cvAt = 0, cvLabel = null, cvEl = null, cvError = '';
+  let cvValue = null, cvTarget = null, cvRaf = 0; // the number on screen, where it is heading, the running animation
+  // Kick's own word "watching" below the player. Chat is skipped, and so are copies Kick keeps hidden for other screen sizes.
+  const cvVisible = (n) => !!(n.parentElement && n.parentElement.getClientRects().length);
+  function cvFindLabel() {
+    if (cvLabel && cvLabel.isConnected && /^\s*watching\s*$/i.test(cvLabel.textContent) && cvVisible(cvLabel)) return cvLabel;
+    cvLabel = null;
+    const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    let n;
+    while ((n = walk.nextNode())) {
+      if (!/^\s*watching\s*$/i.test(n.nodeValue) || !cvVisible(n) || n.parentElement.closest('#channel-chatroom, #kvx-feed')) continue;
+      cvLabel = n; break;
+    }
+    return cvLabel;
+  }
+  // for the report: what came back and whether the total is on screen (no page text)
+  function cvDiag() {
+    return { combinedChat: !!S.chat.combinedTwitchChat, answered: !!cvData, twitch: cvData ? cvData.twitch : null, kickApi: cvData ? cvData.kick : null, error: cvError || '-', labelFound: !!(cvLabel && cvLabel.isConnected), shown: cvEl && cvEl.isConnected ? cvEl.textContent : '-' };
+  }
+  function cvHide() {
+    cancelAnimationFrame(cvRaf);
+    cvValue = cvTarget = null;
+    if (cvEl) cvEl.remove();
+  }
+  const cvPaint = (n) => { cvValue = n; if (cvEl) cvEl.textContent = '(' + n.toLocaleString('en-US') + ')'; };
+  // counts from the old total to the new one over a second, slowing down at the end
+  function cvCountTo(total) {
+    if (total === cvTarget) return;
+    cvTarget = total;
+    cancelAnimationFrame(cvRaf);
+    if (cvValue == null || document.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches) { cvPaint(total); return; }
+    const from = cvValue, start = performance.now();
+    const step = (now) => {
+      const k = Math.min(1, Math.max(0, (now - start) / 1000));
+      cvPaint(Math.round(from + (total - from) * (1 - Math.pow(1 - k, 3))));
+      if (k < 1) cvRaf = requestAnimationFrame(step);
+    };
+    cvRaf = requestAnimationFrame(step);
+  }
+  function cvRender() {
+    const slug = mergedChannel();
+    const label = slug && slug === cvSlug && S.chat.combinedTwitchChat && cvData && cvData.twitch != null ? cvFindLabel() : null;
+    if (!label) { cvHide(); return; }
+    // the label may have its own element; the total goes before that element, right after the number
+    const box = label.parentElement;
+    const at = box.childNodes.length === 1 ? box : label;
+    const prev = cvEl && at.previousSibling === cvEl ? cvEl.previousSibling : at.previousSibling;
+    const shown = prev ? String(prev.textContent).replace(/[,\s]/g, '') : '';
+    const kick = /^\d+$/.test(shown) ? Number(shown) : cvData.kick;
+    if (kick == null) { cvHide(); return; }
+    if (!cvEl) {
+      cvEl = document.createElement('span'); cvEl.setAttribute('data-kvx-viewers', '1');
+      cvEl.style.cssText = 'color:#fff;font-weight:700;margin:0 .25em;font-variant-numeric:tabular-nums;';
+    }
+    cvCountTo(kick + cvData.twitch);
+    if (at.previousSibling !== cvEl) at.parentNode.insertBefore(cvEl, at);
+  }
+  function cvTick() {
+    const slug = mergedChannel();
+    if (slug !== cvSlug) { cvSlug = slug; cvData = null; cvAt = 0; cvLabel = null; cvHide(); }
+    if (slug && S.chat.combinedTwitchChat && Date.now() - cvAt >= 30000) {
+      cvAt = Date.now();
+      try {
+        const p = api.runtime.sendMessage({ type: 'kvxViewers', slug, twitch: twitchOverrideFor(slug) });
+        if (p && p.then) p.then((res) => { if (slug === cvSlug) { cvData = res && res.ok ? res.data : null; cvError = res && res.ok ? '' : String((res && res.error) || 'no reply'); cvRender(); } }).catch((e) => { cvError = String((e && e.message) || e); });
+      } catch (e) { /* extension reloaded */ }
+    }
+    cvRender();
   }
 
   const fmtDur = (ms) => {
@@ -2532,8 +2764,12 @@
     const ok = (m) => health.push('OK    ' + m);
     const warn = (m) => health.push('WARN  ' + m);
     const fail = (m) => health.push('FAIL  ' + m);
+    const info = (m) => health.push('INFO  ' + m);
     const out = { health };
     const uptime = Math.round((now - loadedAt) / 1000);
+    // (1.2.6) A background tab, a session that has only just started, or a stream that is not playing (offline channel) explains a silent chat by itself.
+    // Those cases are an INFO line, not a WARN. A WARN means something looks wrong while you are actually watching.
+    const quietReason = document.hidden ? 'this tab is in the background' : uptime < 120 ? 'the page only just loaded' : (() => { const mv = mainVideo(); return !(mv && !mv.paused && !mv.ended && mv.readyState >= 3) ? 'the stream is not playing (channel offline or paused)' : ''; })();
 
     // ----- chat -----
     const root = getChatRoot();
@@ -2613,9 +2849,12 @@
         else ok('Message text extracted for ' + withText + ' of ' + rows.length + ' rows');
       }
       if (uptime > 60 && rows.length) {
-        if (!lastFreshAt) warn('No live message detected since the page loaded (chat idle, paused by scrolling up, or content detection not matching; see liveDetection)');
+        if (!lastFreshAt) {
+          if (quietReason) info('No live message yet (' + quietReason + '; nothing to worry about)');
+          else warn('No live message detected since the page loaded (chat idle, paused by scrolling up, or content detection not matching; see liveDetection)');
+        }
         else ok('Live messages detected: ' + (counters.fresh || 0) + ', latest ' + Math.round((now - lastFreshAt) / 1000) + 's ago');
-        if ((counters['live:resync'] || 0) > 3) warn('Live detection resynced ' + counters['live:resync'] + ' times (large jumps between passes)');
+        if ((counters['live:resync'] || 0) > 3) { const m = 'Live detection resynced ' + counters['live:resync'] + ' times (large jumps between passes)'; if (document.hidden) info(m + '; normal while the tab is in the background'); else warn(m); }
       }
       {
         const cnt = (pre) => Object.keys(counters).reduce((a, k) => a + (k.indexOf(pre) === 0 ? counters[k] : 0), 0);
@@ -2666,7 +2905,7 @@
         else if (!main) fail('Could not pick a main video');
         else {
           ok('Main video: ' + (main.id ? 'id ' + main.id + ', ' : '') + main.videoWidth + 'x' + main.videoHeight + ', readyState ' + main.readyState + (main.paused ? (document.hidden ? ', paused (tab in background)' : ', paused') : ', playing'));
-          if (S.highlights.enabled && S.highlights.mentions && !myNameNow()) warn('Mention highlights are on but your Kick name is unknown: set it under Highlights in options');
+          if (S.highlights.mentions && !myNameNow()) warn('Mention detection is on but your Kick name is unknown: set it in Highlights options');
           if (!isLive(main)) warn('Main video is not treated as live (jump-to-live and catch-up are off)');
           const a = ahead(main);
           if (a !== null && a > S.player.maxBuffer * 3 && !ours && S.player.catchup) warn('Buffer ahead is ' + a + 's but catch-up is not engaged');
@@ -2709,7 +2948,8 @@
       trackedUsers: userLog.size,
       lastFreshAgoS: lastFreshAt ? Math.round((now - lastFreshAt) / 1000) : null,
       searchActive: !!searchQuery,
-      streamInfo: channelInfo ? { live: channelInfo.live, viewers: channelInfo.viewers, uptime: channelInfo.startedAt ? fmtDur(now - channelInfo.startedAt) : '-' } : 'not fetched (turn on the stats overlay)'
+      streamInfo: channelInfo ? { live: channelInfo.live, viewers: channelInfo.viewers, uptime: channelInfo.startedAt ? fmtDur(now - channelInfo.startedAt) : '-' } : 'not fetched (turn on the stats overlay)',
+      combinedViewers: cvDiag(),
     };
     out.stats = Object.assign({}, stats);
     out.liveDetection = {
@@ -2765,6 +3005,17 @@
     return out;
   }
 
+  function isReplyToMe(row, username) {
+    if (!row || !username) return false;
+    const name = username.replace(/^@/, '').toLowerCase();
+    const candidates = row.querySelectorAll('[aria-label*="reply" i], [title*="reply" i], [data-testid*="reply" i], [class*="reply"]');
+    for (const node of candidates) {
+      const value = ((node.getAttribute('aria-label') || '') + ' ' + (node.getAttribute('title') || '') + ' ' + (node.textContent || '')).toLowerCase();
+      if (/reply|replied/.test(value) && new RegExp('(^|[^a-z0-9_@])@?' + escapeRe(name) + '(?=$|[^a-z0-9_])', 'i').test(value)) return true;
+    }
+    return false;
+  }
+
   /* ---------- settings + wiring ---------- */
 
   function applySettings() {
@@ -2772,7 +3023,7 @@
     const h = S.highlights;
     rules = {
       words: compile(f.mutedWords),
-      keywords: compile(h.keywords),
+      keywords: compileKeywords(h.keywords),
       users: new Set(f.mutedUsers.map((u) => u.trim().toLowerCase()).filter(Boolean)),
       bots: new Set(f.botNames.map((u) => u.trim().toLowerCase()).filter(Boolean)),
       friends: new Set(h.users.map((u) => u.trim().toLowerCase().replace(/^@/, '')).filter(Boolean)),
@@ -2919,6 +3170,7 @@
     const toks = dupBodyTokens(body);
     if (!dupHalfRepeat(toks.map((t) => t.v))) return;
     if (where === 'native' && !body.querySelector('.seventv-kick-emote-render')) { bump('dup:in-row-no-7tv'); return; } // (1.2.5) Kick draws a native row once; without 7TV's render span a repeated emote or phrase is the sender's own (4x the same emote)
+    if (!toks.some((t) => t.k === 'e') && !body.querySelector('.seventv-kick-emote-render')) { bump('dup:in-row-text-only'); return; } // (1.2.6) plain words only, no emotes, no 7TV: we cannot have doubled it (someone typing "yes yes yes yes")
     // (1.2.5) everything sits inside ONE 7TV render span and nothing outside it: the sender repeated an emote or phrase themselves (6x the same emote), not a doubled render
     { const r0 = toks[0].n.parentElement && toks[0].n.parentElement.closest('.seventv-kick-emote-render') || (toks[0].n.closest && toks[0].n.closest('.seventv-kick-emote-render'));
       if (r0 && toks.every((t) => { const el = t.n.nodeType === 3 ? t.n.parentElement : t.n; return el && r0.contains(el); })) { bump('dup:in-row-single-render'); return; } }
@@ -3006,6 +3258,7 @@
         }
         return;
       }
+      if (!own && backlog && indexGap > 2) { bump('dup:backlog-far-repeat'); return; } // (1.2.6) rows that were already on screen at load, far apart: an old repeat, not a glitch
       bump('dup:second-row:' + kind + (own ? ':own' : ''));
       const capKey = own ? 'ownRows' : 'rows';
       if (dupLogged[capKey] >= (own ? 6 : 3)) return;
@@ -3968,8 +4221,13 @@
     const s = mergedConn.state, d = mergedDiagnostics || {}, dg = feedDiag || {};
     const uptimeS = (Date.now() - (dg.startedAt || Date.now())) / 1000;
     if (s !== 'connected') w.push({ level: 'warn', text: 'Twitch is not connected (' + s + (mergedConn.error ? ': ' + mergedConn.error : '') + ').' });
-    else if (dg.twitchLive === 0 && uptimeS > 30) w.push({ level: 'warn', text: 'Twitch is connected but no Twitch messages have arrived in ' + Math.round(uptimeS) + 's — the Twitch channel may be offline, or its chat is quiet.' });
-    if (uptimeS > 60 && (!dg.kickLastAt || Date.now() - dg.kickLastAt > 60000)) w.push({ level: 'warn', text: 'No live Kick messages in over 60s — chat may be quiet, or Kick stopped rendering new rows (scroll the native chat to check).' });
+    else if (dg.twitchLive === 0 && uptimeS > 30) w.push({ level: document.hidden ? 'info' : 'warn', text: 'Twitch is connected but no Twitch messages have arrived in ' + Math.round(uptimeS) + 's — the Twitch channel may be offline, or its chat is quiet.' });
+    if (uptimeS > 60 && (!dg.kickLastAt || Date.now() - dg.kickLastAt > 60000)) {
+      // (1.2.6) Only a WARN when Kick messages were flowing and then stopped while you are watching a playing stream; otherwise the chat is just quiet or the channel is offline.
+      const mv = mainVideo(), playing = !!(mv && !mv.paused && !mv.ended && mv.readyState >= 3);
+      const expected = document.hidden || !playing || (!dg.kickLastAt && uptimeS < 180);
+      w.push({ level: expected ? 'info' : 'warn', text: expected ? 'No live Kick messages in over 60s — the chat is quiet, the channel is offline, or this tab is in the background.' : 'No live Kick messages in over 60s — chat may be quiet, or Kick stopped rendering new rows (scroll the native chat to check).' });
+    }
     const hidden = Object.values(dg.twitchHidden || {}).reduce((a, b) => a + b, 0);
     if (hidden) w.push({ level: 'info', text: hidden + ' Twitch row(s) arrived but were hidden: ' + diagBreakdown(dg.twitchHidden) + ' — check Filters if the feed looks empty.' });
     if (d.emoteMap && d.emoteMap.capped) w.push({ level: 'warn', text: 'Emote map capped: ' + d.emoteMap.sent + ' of ' + d.emoteMap.available + ' Twitch/7TV/BTTV/FFZ names sent — some channel emotes will not render in Kick rows.' });
@@ -5818,7 +6076,13 @@
     const own = !!rules.mention && low === myNameNow().toLowerCase();
     const isFriend = rules.friends.has(low);
     const kw = hit(rules.keywords, text);
-    const men = !!(h.mentions && rules.mention && !own && rules.mention.test(text));
+    const mentionName = myNameNow();
+    const plainNameMention = mentionName ? new RegExp('(^|[^a-z0-9_])' + escapeRe(mentionName) + '(?=$|[^a-z0-9_])', 'i').test(text) : false;
+    const replyToMe = false; // Twitch messages currently provide no reply-preview DOM in this panel.
+    const men = !!(h.mentions && mentionName && !own && (plainNameMention || replyToMe));
+    // Mention/keyword sound is handled on fresh Twitch PRIVMSG arrivals,
+    // not in twitchApplyFlags(), which also runs during settings re-filtering.
+    const sound = !!(!own && (kw || men));
     // (1.12.24) First-time chatters, Twitch only: m.firstMsg is Twitch's
     // first-msg tag ('1' = this user's first message in this channel).
     // Kick has no such signal, so Kick rows are never marked (see
@@ -5838,6 +6102,7 @@
       if (kw) out.hl.push('keyword');
       if (men) out.hl.push('mention');
     }
+    out.sound = sound;
     return out;
   }
   function twitchApplyFlags(entry) {
@@ -5848,7 +6113,17 @@
   }
   function twitchRefilterAll() { feedEntries.forEach((e) => { if (e.kind === 'twitch') twitchApplyFlags(e); }); }
   function mergedAddMessage(m) {
-    if (!S.chat.combinedTwitchChat || m.channel !== mergedChannel() || !feedEl) return;
+    if (!S.chat.combinedTwitchChat || m.channel !== mergedChannel()) return;
+    // An offline Kick channel may not render a native chat list, so there is
+    // no combined-feed element to receive rows. Still evaluate fresh Twitch
+    // messages for mention sounds while the Twitch IRC connection is active.
+    if (!feedEl) {
+      const flags = twitchFlags(m);
+      if (flags.sound && Date.now() > quietUntil) {
+        send({ type: 'kvxMentionSound', active: document.visibilityState === 'visible' && document.hasFocus() });
+      }
+      return;
+    }
     // (1.2.4) id lookup instead of scanning every row: the scan was O(rows) per message, and a paused feed holds up to ~5,500 rows
     if (m.id) {
       // (1.2.5) A row folded into a repeat group is marked dead on purpose (it leaves the feed), and a trimmed row is gone from the
@@ -5881,7 +6156,13 @@
     }
     const entry = { t, arrival, seq: ++feedSeq, kind: 'twitch', node: twitchNode(m), m, fp: '', src: null, live: true }; // Twitch privmsg is always a live arrival: no backlog
     if (m.id) feedTwitchIds.set(m.id, entry);
+    const twitchHighlightFlags = twitchFlags(m);
     twitchApplyFlags(entry);
+    // Match Kick's sound behavior: only fresh, visible messages from other
+    // users trigger it; muted/filtered rows and our own messages stay silent.
+    if (!entry.node.classList.contains('kvx-hidden') && twitchHighlightFlags.sound && Date.now() > quietUntil) {
+      mentionSound(entry.node);
+    }
     trMarkBody(entry);
     // Combo tracking sees every real message. Filter-hidden rows never feed combos.
     if (!entry.node.classList.contains('kvx-hidden')) comboTwitch(m);
@@ -5986,7 +6267,7 @@
     const c = (S && S.combo) || {};
     return { on: c.enabled !== false, min: COMBO_MIN_USERS, win: COMBO_WINDOW_MS, end: COMBO_END_MS };
   };
-  function comboTier(n) { return n >= 50 ? 4 : n >= 30 ? 3 : n >= 15 ? 2 : 1; }
+  function comboTier(n) { return n >= 60 ? 4 : n >= 40 ? 3 : n >= 20 ? 2 : 1; }
   function comboEnsureStack() {
     if (comboStack && comboStack.isConnected) return comboStack;
     if (!feedParent) return null;
@@ -6117,13 +6398,13 @@
   function comboFeedRow(c) {
     if (!S.chat.combinedTwitchChat || !feedEl || !feedEl.isConnected || !c || !c.count) return;
     const w = document.createElement('div');
-    w.className = 'kvx-mrow kvx-mrow-sys kvx-mrow-combo';
+    w.className = 'kvx-mrow kvx-mrow-sys kvx-mrow-combo kvx-combo-row-t' + comboTier(c.count);
     w.setAttribute('data-kvx', '1');
     const line = document.createElement('div'); line.className = 'kvx-tw-line';
-    if (c.url) { const im = document.createElement('img'); im.className = 'kvx-combo-row-emote'; im.src = c.url; im.alt = c.name; im.loading = 'lazy'; line.appendChild(im); }
     const kind = document.createElement('span'); kind.className = 'kvx-sys-kind'; kind.textContent = 'Combo'; line.appendChild(kind);
+    if (c.url) { const im = document.createElement('img'); im.className = 'kvx-combo-row-emote'; im.src = c.url; im.alt = c.name; im.loading = 'lazy'; line.appendChild(im); }
     const t = document.createElement('span'); t.className = 'kvx-sys-text';
-    t.textContent = c.name + ' combo \u00d7' + c.count;
+    t.textContent = c.name + ' \u00d7' + c.count;
     line.appendChild(t);
     w.appendChild(line);
     const now = Date.now();
@@ -6320,24 +6601,6 @@
     return true;
   }
   document.addEventListener('visibilitychange', () => { if (!document.hidden && feedEl) { feedFlushQueued = false; feedFlush(); feedBlankGuard(); } });
-  // (Chrome build) keep the Manifest V3 service worker, which holds the Twitch connection, alive while the combined chat is on.
-  // Not needed in Firefox (persistent background page); newer Chrome also defines `browser`, so Firefox is detected by getBrowserInfo.
-  let kaPort = null, kaTimer = 0;
-  function kvxKeepalive(want) {
-    if (typeof api.runtime.getBrowserInfo === 'function') return; // Firefox (persistent background page)
-    if (!want) { if (kaPort) { try { kaPort.disconnect(); } catch (_) { /* gone */ } } kaPort = null; clearInterval(kaTimer); kaTimer = 0; return; }
-    if (kaPort) return;
-    try {
-      const p = api.runtime.connect({ name: 'kvx-keepalive' });
-      kaPort = p;
-      p.onDisconnect.addListener(() => {
-        if (kaPort !== p) return;
-        kaPort = null; clearInterval(kaTimer); kaTimer = 0;
-        if (mergedStartedFor) { mergedStartedFor = null; mergedStartedTwitch = null; bump('chrome:worker-restart'); } // the worker lost its Twitch connection: mergedTick starts it again
-      });
-      kaTimer = setInterval(() => { try { p.postMessage({ t: 1 }); } catch (_) { /* port closed */ } }, 20000);
-    } catch (_) { kaPort = null; }
-  }
   function stopMergedPanel() {
     if (mergedStartedFor) { try { api.runtime.sendMessage({ type: 'kvxMergedTwitchStop' }); } catch (_) { /* extension reloaded */ } }
     mergedStartedFor = ''; mergedStartedTwitch = ''; mergedDiagnostics = null; mergedConn = { state: 'off', error: '', login: '' };
@@ -6377,12 +6640,16 @@
     setTimeout(() => { try { input.focus(); input.select(); } catch (_) { /* gone */ } }, 0);
   }
   // Called every second and on settings changes: (re)mounts the feed, follows channel changes, keeps the status line honest.
+  let mergedPingAt = 0;
   function mergedTick() {
     if (!S.chat.combinedTwitchChat || !mergedChannel()) { if (feedEl || mergedStartedFor) stopMergedPanel(); return; }
     const mounted = mountFeed();
     const ch = mergedChannel();
     const ov = twitchOverrideFor(ch);
-    if (mounted && (mergedStartedFor !== ch || mergedStartedTwitch !== ov)) {
+    // Start Twitch IRC from the channel page even when Kick is offline and
+    // has not mounted its native chat DOM. The feed can mount later without
+    // requiring a new connection.
+    if (ch && (mergedStartedFor !== ch || mergedStartedTwitch !== ov)) {
       mergedStartedFor = ch; mergedStartedTwitch = ov; mergedDiagnostics = null; mergedConn = { state: 'connecting', error: '', login: '' };
       twitchSeenUsers.clear(); twitchSeenMsgIds.clear(); diagReset(); // new Twitch channel: first-seen fallback and diagnostics start over
       feedEntries.filter((e) => e.kind === 'twitch' || e.kind === 'twitch-sys' || e.kind === 'combo').forEach((e) => feedDrop(e));
@@ -6390,7 +6657,7 @@
       try { api.runtime.sendMessage({ type: 'kvxMergedTwitchStart', channel: ch, twitch: ov }); }
       catch (e) { mergedConn = { state: 'error', error: 'Extension messaging failed: ' + (e.message || e), login: '' }; }
     }
-    kvxKeepalive(!!(mounted && mergedStartedFor));
+    if (mergedStartedFor === ch && Date.now() - (mergedPingAt || 0) > 15000) { mergedPingAt = Date.now(); try { const pr = api.runtime.sendMessage({ type: 'kvxMergedTwitchPing', channel: ch, twitch: ov }); if (pr && pr.catch) pr.catch(() => {}); } catch (_) { /* extension reloaded */ } }
     setFeedStatus();
     if (feedDiagOpen) renderFeedDiag(); // panel refreshes live while open (mergedTick runs every second)
     if (modLogOpen) renderModLog(); // (1.2.3) same for the moderation modal: new entries appear while it is open
@@ -6414,6 +6681,7 @@
       S = kvxMerge(KVX_DEFAULTS, stored.settings);
     } catch (e) { /* defaults */ }
     savedFlat = flatten(S, '', {});
+    loadMentions();
     guard('applySettings', applySettings)();
     setupMergedPanel();
     detectMyName();
@@ -6438,7 +6706,10 @@
       if (area === 'local' && changes.settings) {
         const wasRepeatOn = repeatOn();
         const next = kvxMerge(KVX_DEFAULTS, changes.settings.newValue);
+        const soundChanged = S.highlights.soundId !== next.highlights.soundId;
         S = next;
+        if (soundChanged) renderSounds();
+        if (ui && ui.renderKeywords) ui.renderKeywords();
         if (wasRepeatOn && !repeatOn()) repeatDissolveAll(); // (1.2.1) collapse turned off: groups dissolve back into individual rows
         savedFlat = flatten(S, '', {});
         setupMergedPanel();
@@ -6449,7 +6720,9 @@
       }
     });
 
-    api.runtime.onMessage.addListener((msg) => {
+    api.storage.onChanged.addListener((changes, area) => { if (area === 'local' && changes.kvxCustomSounds) renderSounds(); if (area === 'local' && changes.kvxSoundLast) renderLastSound(); });
+
+    api.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       if (msg && msg.type === 'kvxMergedTwitchMessage') { mergedAddMessage(msg); return undefined; }
       if (msg && msg.type === 'kvxMergedTwitchEvent') { mergedAddTwitchEvent(msg); return undefined; }
       if (msg && msg.type === 'kvxMergedTwitchEmotes') {
@@ -6464,11 +6737,11 @@
       if (msg && msg.type === 'kvxMergedTwitchStatus') { mergedHandleStatus(msg); return undefined; }
       if (msg && msg.type === 'selfCheck') {
         if (S.diagnostics && S.diagnostics.advanced) guard('selfCheck', selfCheck)();
-        return Promise.resolve({ ok: true });
+        sendResponse({ ok: true }); return undefined;
       }
       if (msg && msg.type === 'captureStructure') {
         if (S.diagnostics && S.diagnostics.advanced) guard('captureStructure', captureStructure)(false);
-        return Promise.resolve({ ok: true });
+        sendResponse({ ok: true }); return undefined;
       }
       return undefined;
     });
@@ -6479,6 +6752,7 @@
     const safeUi = guard('playerUiTick', playerUiTick);
     const safeInfo = guard('channelInfo', refreshChannelInfo);
     const safeTick = guard('playerTick', playerTick);
+    const safeViewers = guard('combinedViewers', cvTick);
     const safeStats = guard('updateStats', updateStats);
     const safeSummary = guard('summaryTick', summaryTick);
     let dropTick = 0;
@@ -6493,7 +6767,8 @@
         activity.length = 0;
         crumb('page changed to ' + hrefShape(location.href));
         resetSession();
-        clearMentions();
+        unread = 0;
+        updateBadge(); // mention history is kept across channel changes
         feedRateTimes.length = 0;
         scheduleClutter();
         scheduleDiagnose();
@@ -6503,6 +6778,7 @@
       safeSummary();
       safeUi();
       safeInfo();
+      safeViewers();
       safeStats();
       dropTick += 1;
       if (searchUI && searchUI.host.style.display !== 'none') positionSearch();
