@@ -7,7 +7,7 @@ A browser extension for [Kick](https://kick.com). If a streamer is live on both 
 ## Get it
 
 - **Chrome:** [Chrome Web Store](https://chromewebstore.google.com/detail/kick-companion/faoedjbbfalfepcdpiljcgimkkhohfna)
-- **Firefox:** Awaiting review on Mozilla Add-ons — the listing isn't live yet.
+- **Firefox:** [Firefox Addons](https://addons.mozilla.org/en-US/firefox/addon/kick-companion/)
 
 **Supported browsers**
 - Firefox desktop 140+
