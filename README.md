@@ -68,6 +68,14 @@ Yes. It is off by default. Add a free Gemini API key to use AI summaries; withou
 
 Firefox for Android is supported. Chrome on Android does not support desktop-style extensions, and Safari on iPhone is not supported.
 
+### Does Kick Companion work on Edge, Brave or Opera?
+
+They are Chromium-based and may work with the Chrome version, but keep in mind that they haven't been tested.
+
+### Does it work with Kick's own emotes?
+
+Yes. Kick's built-in emotes show alongside 7TV, BTTV and FFZ emotes in the combined feed.
+
 ## Reporting a bug
 
 A diagnostics report is the fastest way to help track down a problem:
