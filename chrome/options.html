@@ -67,6 +67,7 @@
   <button id="showWelcome" class="welcome-btn" type="button">Welcome page</button>
 </header>
 <span id="status" aria-live="polite"></span>
+<button id="resetUndo" class="btn" type="button" hidden>Undo reset</button>
 
 <input type="search" id="optSearch" placeholder="Search settings… e.g. summary, gemini, muted" aria-label="Search settings">
 <p id="searchCount" class="search-count" aria-live="polite"></p>
@@ -213,7 +214,7 @@
     <label class="check"><input type="checkbox" data-key="translate.enabled"> Tap to translate</label>
     <p class="hint">Tap a message to translate it to English, tap again for the original. Only tapped messages are sent, to MyMemory. Free, no key, 5000 characters a day.</p>
   </div>
-  <button class="section-reset" type="button" data-reset-keys="summary.enabled,summary.geminiKey,summary.model,translate.enabled">Reset this section</button>
+  <button class="section-reset" type="button" data-reset-keys="summary.enabled,summary.model,translate.enabled">Reset this section</button>
 </section>
 
 <!-- ================= Filtering ================= -->
@@ -282,7 +283,7 @@
   <div class="setting" data-search="highlight sound mentions keywords play">
     <label class="check"><input type="checkbox" data-key="highlights.sound"> Play a sound on mentions and keywords</label>
     <label class="check"><input type="checkbox" data-key="highlights.soundWhileActive"> Also play while I’m viewing chat</label>
-    <p class="hint">Choose, preview, upload and set the volume of sounds in the K panel’s Mentions tab.</p>
+    <p class="hint">Choose, preview, upload and set the volume of sounds in the K panel’s Mentions tab. Sound choices sync through Chrome sync; uploaded files stay on this device.</p>
   </div>
   <div class="setting" data-search="first time chatters new green edge twitch">
     <label class="check"><input type="checkbox" data-key="highlights.newChatters"> Mark first-time chatters (green edge)</label>

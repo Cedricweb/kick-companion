@@ -67,6 +67,7 @@
   <button id="showWelcome" class="welcome-btn" type="button">Welcome page</button>
 </header>
 <span id="status" aria-live="polite"></span>
+<button id="resetUndo" class="btn" type="button" hidden>Undo reset</button>
 
 <input type="search" id="optSearch" placeholder="Search settings… e.g. summary, gemini, muted" aria-label="Search settings">
 <p id="searchCount" class="search-count" aria-live="polite"></p>
@@ -213,7 +214,7 @@
     <label class="check"><input type="checkbox" data-key="translate.enabled"> Tap to translate</label>
     <p class="hint">Tap a message to translate it to English, tap again for the original. Only tapped messages are sent, to MyMemory. Free, no key, 5000 characters a day.</p>
   </div>
-  <button class="section-reset" type="button" data-reset-keys="summary.enabled,summary.geminiKey,summary.model,translate.enabled">Reset this section</button>
+  <button class="section-reset" type="button" data-reset-keys="summary.enabled,summary.model,translate.enabled">Reset this section</button>
 </section>
 
 <!-- ================= Filtering ================= -->

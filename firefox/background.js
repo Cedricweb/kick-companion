@@ -525,6 +525,10 @@ async function startMerged(tabId, slug, twitchName) {
       // Left undefined when Twitch omits the tag, so the content script can
       // fall back to first-seen-this-session instead of calling it not-first.
       firstMsg: m.tags['first-msg'] === '1' ? true : m.tags['first-msg'] === '0' ? false : undefined,
+      // (1.2.7) Reply target, so a Twitch reply to you counts as a mention
+      // even when your name is not repeated in the message. Tags are already
+      // unescaped by ircParse; logins are compared lowercased.
+      replyParentUser: m.tags['reply-parent-user-login'] ? m.tags['reply-parent-user-login'].toLowerCase() : null,
       time: sent, arrival, latencyMs: Math.max(0, arrival - sent) });
   }
 

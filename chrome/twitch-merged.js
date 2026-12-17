@@ -1,9 +1,12 @@
-/* Kick Companion 1.1.0 — Chrome MV3, Option A.
+/* Kick Companion 1.2.7 — Chrome MV3, Option A.
    Twitch IRC + 7TV/BTTV/FFZ emote loading, moved out of the background and into
    the Kick tab (content script). Loaded before content.js; exposes one global:
-   KvxMerged.start(kickChannel, twitchOverride, hooks) / KvxMerged.stop().
+   KvxMerged.start(kickChannel, twitchOverride, hooks) / KvxMerged.stop(),
+   plus KvxMerged.combinedViewers(kickChannel, twitchOverride) ->
+   Promise<{ twitch, kick }> (null = not live on that side), the in-tab
+   equivalent of Firefox's kvxViewers background message.
    Hooks: { onMessage, onEvent, onEmotes, onDiagnostics, onStatus }.
-   Everything else is the Firefox 1.1.0 code, unchanged: same GQL client, same
+   Everything else is the Firefox 1.2.7 code, unchanged: same GQL client, same
    emote priority (7TV channel > 7TV global > BTTV > FFZ), same 2000 cap, same
    retry backoff, same 10-minute 7TV refresh. Per-tab cost of Option A: the
    badge/emote caches that the background used to share across tabs are now
@@ -87,6 +90,30 @@ async function twitchResolveChannel(slug, exact) {
   }
   if (lastErr) throw lastErr;
   throw new Error('no Twitch channel named ' + cands.join(' or '));
+}
+
+// Live viewers on both sides. twitch is null when that channel is not live there.
+// (1.2.6) Firefox answers this in the background (kvxViewers); here it runs
+// in the tab, so the Kick side is the same channels lookup content.js uses,
+// reduced to the viewer count.
+async function fetchKickViewers(slug) {
+  const res = await fetch('https://kick.com/api/v2/channels/' + encodeURIComponent(String(slug || '').toLowerCase()), {
+    credentials: 'include',
+    headers: { Accept: 'application/json' }
+  });
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  const j = await res.json();
+  const ls = j && j.livestream;
+  return ls ? ls.viewer_count : null;
+}
+async function combinedViewers(slug, override) {
+  const user = await twitchResolveChannel(override || slug, !!override);
+  const [data, kick] = await Promise.all([
+    twitchGql('query($l:String!){user(login:$l){stream{viewersCount}}}', { l: user.login }),
+    fetchKickViewers(slug).catch(() => null)
+  ]);
+  const stream = data && data.user && data.user.stream;
+  return { twitch: stream ? Number(stream.viewersCount) : null, kick };
 }
 
 /* Badges. badges.twitch.tv no longer resolves, so Twitch's own GQL is the source (global + channel in one request).
@@ -206,32 +233,34 @@ function addFfz(target, set) {
     if (url.startsWith('https://')) target.set(e.name, { name: e.name, url, animated: !!anim, zw: false, src: 'ffz' });
   });
 }
-async function extraJson(url, allow404) {
-  const r = await fetchWithTimeout(url, { headers: { Accept: 'application/json' } });
+async function extraJson(url, allow404, timeoutMs) {
+  const r = await fetchWithTimeout(url, { headers: { Accept: 'application/json' } }, timeoutMs || 12000);
   if (allow404 && r.status === 404) return null;
   if (!r.ok) throw new Error('HTTP ' + r.status);
   return r.json();
 }
-async function twitchExtraEmotes(userId) {
+async function twitchExtraEmotes(userId, opts) {
+  opts = opts || {}; // (1.2.4) only: job keys to (re)load; timeoutMs: per-request timeout (the background retry is generous because nothing waits on it)
+  const T = opts.timeoutMs || 12000;
   const res = newExtraEmotes();
   const jobs = [
-    ['bttvGlobal', async () => { addBttv(res.bttv.global, await extraJson('https://api.betterttv.net/3/cached/emotes/global')); return true; }],
+    ['bttvGlobal', async () => { addBttv(res.bttv.global, await extraJson('https://api.betterttv.net/3/cached/emotes/global', false, T)); return true; }],
     ['ffzGlobal', async () => {
-      const j = await extraJson('https://api.frankerfacez.com/v1/set/global');
+      const j = await extraJson('https://api.frankerfacez.com/v1/set/global', false, T);
       const ids = (j && j.default_sets) || []; ids.forEach(id => addFfz(res.ffz.global, j.sets && j.sets[id])); return true;
     }]
   ];
   if (userId) {
     jobs.push(['bttvChannel', async () => {
-      const j = await extraJson('https://api.betterttv.net/3/cached/users/twitch/' + encodeURIComponent(userId), true);
+      const j = await extraJson('https://api.betterttv.net/3/cached/users/twitch/' + encodeURIComponent(userId), true, T);
       if (!j) return 'none'; addBttv(res.bttv.channel, j.channelEmotes); addBttv(res.bttv.channel, j.sharedEmotes); return true;
     }]);
     jobs.push(['ffzChannel', async () => {
-      const j = await extraJson('https://api.frankerfacez.com/v1/room/id/' + encodeURIComponent(userId), true);
+      const j = await extraJson('https://api.frankerfacez.com/v1/room/id/' + encodeURIComponent(userId), true, T);
       if (!j) return 'none'; const sid = j.room && j.room.set; if (sid && j.sets) addFfz(res.ffz.channel, j.sets[sid]); return true;
     }]);
   }
-  await Promise.all(jobs.map(async ([key, load]) => {
+  await Promise.all(jobs.filter(([key]) => !opts.only || opts.only.includes(key)).map(async ([key, load]) => {
     try { const r = await load(); res.loaded[key] = r === true || r === 'none'; if (r === 'none') res.loaded[key + 'None'] = true; }
     catch (e) { res.errors.push(key + ': ' + (e.message || String(e))); }
   }));
@@ -288,7 +317,7 @@ function stopMerged() {
   const tabId = 1;
   const c = mergedTwitch.get(tabId); mergedTwitch.delete(tabId);
   if (!c) return;
-  c.stopped = true; clearTimeout(c.connectTimer); clearTimeout(c.retryTimer); clearTimeout(c.sevenTvTimer);
+  c.stopped = true; clearTimeout(c.connectTimer); clearTimeout(c.retryTimer); clearTimeout(c.sevenTvTimer); clearTimeout(c.extraRetryTimer);
   try { c.ws && c.ws.close(); } catch (_) { /* already closed */ }
 }
 
@@ -300,7 +329,7 @@ async function startMerged(slug, twitchName, h) {
   // custom Twitch channel saved for this Kick channel (empty = the default: same name as the Kick channel)
   const custom = String(twitchName || '').toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 25);
   const conn = {
-    tabId, slug, login: '', stopped: false, ws: null, attempt: 0, connectTimer: null, retryTimer: null, queue: Promise.resolve(), roomState: null,
+    tabId, slug, login: '', stopped: false, ws: null, attempt: 0, connectTimer: null, retryTimer: null, extraRetryTimer: null, queue: Promise.resolve(), roomState: null,
     // (1.12.25) IRC diagnostics: raw counts so the panel can tell "IRC is
     // quiet" apart from "IRC is dead". lastAt/lastCommand say when Twitch
     // last spoke at all; reconnects counts dropped sockets, not retries.
@@ -357,6 +386,19 @@ async function startMerged(slug, twitchName, h) {
     if (!alive()) return;
     st.badgeSets = badges; st.sevenTv = emotes; st.extra = extra;
     sendEmoteMap();
+    // (1.2.4) BTTV/FFZ: one background retry of just the parts that failed (FFZ's API is often slow). Never blocks stage 2 or the chat.
+    if ((extra.errors || []).length) conn.extraRetryTimer = setTimeout(async () => {
+      if (!alive()) return;
+      const map = { bttvGlobal: ['bttv', 'global'], bttvChannel: ['bttv', 'channel'], ffzGlobal: ['ffz', 'global'], ffzChannel: ['ffz', 'channel'] };
+      const failed = (st.extra.errors || []).map((e) => String(e).split(':')[0]).filter((k) => map[k]);
+      if (!failed.length) return;
+      let ne; try { ne = await twitchExtraEmotes(st.userId, { only: failed, timeoutMs: 25000 }); } catch (e) { return; }
+      if (!alive()) return;
+      const cur = st.extra;
+      failed.forEach((k) => { if (ne.loaded[k]) { const [a, b] = map[k]; cur[a][b] = ne[a][b]; cur.loaded[k] = true; if (ne.loaded[k + 'None']) cur.loaded[k + 'None'] = true; } });
+      cur.errors = (cur.errors || []).filter((e) => !failed.includes(String(e).split(':')[0])).concat(ne.errors || []);
+      sendEmoteMap(); report();
+    }, 2500);
   } catch (e) { if (!alive()) return; st.badgeSets.errors.push('loading: ' + ((e && e.message) || e)); }
   report();
 
@@ -443,6 +485,10 @@ async function startMerged(slug, twitchName, h) {
       // Left undefined when Twitch omits the tag, so the content script can
       // fall back to first-seen-this-session instead of calling it not-first.
       firstMsg: m.tags['first-msg'] === '1' ? true : m.tags['first-msg'] === '0' ? false : undefined,
+      // (1.2.7) Reply target, so a Twitch reply to you counts as a mention
+      // even when your name is not repeated in the message. Tags are already
+      // unescaped by ircParse; logins are compared lowercased.
+      replyParentUser: m.tags['reply-parent-user-login'] ? m.tags['reply-parent-user-login'].toLowerCase() : null,
       time: sent, arrival, latencyMs: Math.max(0, arrival - sent) });
   }
 
@@ -599,5 +645,5 @@ async function startMerged(slug, twitchName, h) {
   connect();
 }
 
-  return { start: startMerged, stop: function stop() { hooks = null; stopMerged(); } };
+  return { start: startMerged, stop: function stop() { hooks = null; stopMerged(); }, combinedViewers };
 })();

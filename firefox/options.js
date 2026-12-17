@@ -175,29 +175,148 @@
     return { ok: true, meta, settings: raw, customSounds: kvxCleanSounds(parsed.customSounds) };
   }
 
-  function backupChanges(next) {
-    // Per-section counts of settings that would change. The Gemini key is
-    // never counted: it is forced to the current key before this runs.
-    const counts = {};
-    const leafDiff = (a, b) => {
-      if (a && typeof a === 'object' && b && typeof b === 'object') {
-        let n = 0;
-        for (const k of Object.keys(a)) n += leafDiff(a[k], b[k]);
-        return n;
-      }
-      return JSON.stringify(a) !== JSON.stringify(b) ? 1 : 0;
-    };
-    for (const section of Object.keys(KVX_DEFAULTS)) {
-      const n = leafDiff(next[section], S[section]);
-      if (n) counts[section] = n;
-    }
-    return counts;
+  // (1.2.7) Plain names for the import preview, so it can list the actual
+  // values that will change instead of only counts. A backup is a file
+  // another person can hand you: you should see exactly what you are
+  // agreeing to before you click Apply. summary.geminiKey is deliberately
+  // absent — it never changes on import.
+  const KVX_SECTION_NAMES = {
+    filters: 'Filtering', highlights: 'Highlights', chat: 'Chat', combo: 'Emote combo',
+    deletedMessages: 'Deleted messages', clutter: 'Page clean-up', ui: 'Interface',
+    diagnostics: 'Diagnostics', summary: 'AI summary', translate: 'Translation', player: 'Player',
+  };
+  const KVX_SETTING_NAMES = {
+    'filters.enabled': 'Enable filtering',
+    'filters.mutedWords': 'Muted words / patterns',
+    'filters.mutedUsers': 'Muted users',
+    'filters.hideCommands': 'Hide bot commands',
+    'filters.hideBots': 'Hide messages from known bots',
+    'filters.botNames': 'Bot names',
+    'filters.hideLinks': 'Hide messages containing links',
+    'highlights.enabled': 'Enable visual highlights',
+    'highlights.myName': 'Your Kick username',
+    'highlights.mentions': 'Highlight @mentions of you',
+    'highlights.mods': 'Highlight moderators',
+    'highlights.vips': 'Highlight VIPs',
+    'highlights.subs': 'Highlight subscribers / founders',
+    'highlights.streamer': 'Highlight the streamer',
+    'highlights.keywords': 'Highlight keywords',
+    'highlights.sound': 'Play a sound on mentions and keywords',
+    'highlights.soundId': 'Mention sound',
+    'highlights.soundVolume': 'Mention sound volume',
+    'highlights.soundWhileActive': 'Also play sound while viewing chat',
+    'highlights.users': 'Always highlight these users',
+    'highlights.newChatters': 'Mark first-time chatters',
+    'chat.fontScale': 'Chat text size (percent)',
+    'chat.compact': 'Compact chat',
+    'chat.userLog': 'Alt+click a message for user history',
+    'chat.combinedTwitchChat': 'Combined chat',
+    'chat.twitchChannels': 'Twitch channel mappings',
+    'chat.twitchEvents': 'Twitch event rows',
+    'chat.twitchColorblind': 'Colour-blind-safe Twitch rows',
+    'chat.collapseRepeats': 'Collapse repeated messages',
+    'chat.moderationLog': 'Moderation log',
+    'combo.enabled': 'Emote combo (experimental)',
+    'deletedMessages.enabled': 'Log deleted messages in the moderation log',
+    'deletedMessages.showAI': 'Log deletes by AI / automated moderation',
+    'deletedMessages.showModerators': 'Log deletes by a moderator or the streamer',
+    'deletedMessages.showUnknown': 'Log deletes when Kick does not say who removed it',
+    'clutter.hideRecommended': 'Hide the "Recommended" section',
+    'clutter.customSelectors': 'Extra CSS selectors to hide',
+    'ui.showButton': 'Show the K button',
+    'ui.showStats': 'Show the stream stats overlay',
+    'ui.hotkeys': 'Keyboard shortcuts',
+    'ui.toasts': 'Toast messages',
+    'diagnostics.advanced': 'Advanced diagnostics',
+    'summary.enabled': 'Chat summary',
+    'summary.model': 'Summary AI model',
+    'translate.enabled': 'Tap to translate',
+    'translate.target': 'Translation target language',
+    'player.catchup': 'Live catch-up',
+    'player.maxBuffer': 'Start catching up when buffer exceeds (seconds)',
+    'player.hardSeek': 'Jump to live edge when buffer exceeds (seconds)',
+    'player.toolbar': 'Player toolbar on hover',
+  };
+
+  function previewValue(path, v) {
+    if (typeof v === 'boolean') return v ? 'on' : 'off';
+    if (path === 'summary.model') return v === 'smart' ? 'Smart' : 'Fast';
+    if (typeof v === 'string') return v === '' ? '(empty)' : '"' + v + '"';
+    return String(v);
   }
 
-  let pendingImport = null; // { settings, meta, failed, cleaned, migrated, changes } — set when a file is picked, cleared on Apply/Cancel
+  function previewEntries(entries, cap) {
+    // Long lists are capped with "+N more" so the preview stays readable.
+    const shown = entries.slice(0, cap);
+    if (entries.length > cap) shown.push('+' + (entries.length - cap) + ' more');
+    return shown.join(', ');
+  }
+
+  function previewListLine(path, oldList, newList, format) {
+    // One line describing a list change by what is added and removed, or
+    // null when the entries are the same (a pure reorder is not listed).
+    // Selectors get a higher cap: they can hide parts of the Kick page, so
+    // each one should be visible before you agree to it.
+    const cap = path === 'clutter.customSelectors' ? 25 : 10;
+    const fmt = format || ((e) => '"' + e + '"');
+    const added = newList.filter((x) => !oldList.includes(x));
+    const removed = oldList.filter((x) => !newList.includes(x));
+    if (!added.length && !removed.length) return null;
+    const parts = [];
+    if (added.length) parts.push('adds ' + previewEntries(added.map(fmt), cap));
+    if (removed.length) parts.push('removes ' + previewEntries(removed.map(fmt), cap) + (newList.length ? '' : ' (list becomes empty)'));
+    return (KVX_SETTING_NAMES[path] || path) + ': ' + parts.join('; ');
+  }
+
+  function previewKeywordsLine(next, hasKeywords, kwMode) {
+    // Mirrors the Apply logic: a backup without keywords never touches
+    // yours; merging only adds (letter case ignored); replacing swaps.
+    if (!hasKeywords) return null;
+    const incoming = next.highlights.keywords;
+    const mine = S.highlights.keywords;
+    if (kwMode === 'replace') return previewListLine('highlights.keywords', mine, incoming);
+    const have = new Set(mine.map((w) => w.toLowerCase()));
+    const added = [];
+    incoming.forEach((w) => { if (!have.has(w.toLowerCase())) { have.add(w.toLowerCase()); added.push(w); } });
+    if (!added.length) return null;
+    return KVX_SETTING_NAMES['highlights.keywords'] + ': adds ' + previewEntries(added.map((w) => '"' + w + '"'), 10);
+  }
+
+  function backupChangeDetails(next, hasKeywords, kwMode) {
+    // [{ section, lines }] — one plain line per setting that will change,
+    // with the actual values. The Gemini key never appears: it is forced
+    // to the current key before this runs.
+    const out = [];
+    for (const section of Object.keys(KVX_DEFAULTS)) {
+      const lines = [];
+      for (const key of Object.keys(KVX_DEFAULTS[section])) {
+        const path = section + '.' + key;
+        if (path === 'summary.geminiKey') continue;
+        const oldV = S[section][key];
+        const newV = next[section][key];
+        if (path === 'highlights.keywords') {
+          const line = previewKeywordsLine(next, hasKeywords, kwMode);
+          if (line) lines.push(line);
+        } else if (path === 'chat.twitchChannels') {
+          const pairs = (list) => list.map((m) => m.kick + ' → ' + m.twitch);
+          const line = previewListLine(path, pairs(oldV), pairs(newV), (e) => e);
+          if (line) lines.push(line);
+        } else if (Array.isArray(oldV)) {
+          const line = previewListLine(path, oldV, newV);
+          if (line) lines.push(line);
+        } else if (JSON.stringify(oldV) !== JSON.stringify(newV)) {
+          lines.push((KVX_SETTING_NAMES[path] || path) + ': ' + previewValue(path, oldV) + ' → ' + previewValue(path, newV));
+        }
+      }
+      if (lines.length) out.push({ section, lines });
+    }
+    return out;
+  }
+
+  let pendingImport = null; // { settings, customSounds, hasKeywords, meta, failed, cleaned, migrated } — set when a file is picked, cleared on Apply/Cancel
   let importSnapshot = null; // settings before the last applied import, for Undo
 
-  function showImportPreview() {
+  function showImportPreview(resetKwMode) {
     const box = document.getElementById('importPreview');
     const p = pendingImport;
     if (!p) { box.hidden = true; return; }
@@ -205,17 +324,27 @@
     const whenText = when && !isNaN(when) ? when.toLocaleString() : 'unknown date';
     const verText = p.meta && p.meta.version ? 'Kick Companion ' + p.meta.version : 'Legacy backup (no version stamp, from 1.2.2 or earlier)';
     document.getElementById('importMeta').textContent = 'Backup from ' + verText + ', exported ' + whenText + '.';
+    document.getElementById('kwMode').hidden = !p.hasKeywords;
+    if (resetKwMode !== false) document.querySelector('input[name=kwmode][value=merge]').checked = true;
+    const kwMode = document.querySelector('input[name=kwmode]:checked').value;
+    const details = backupChangeDetails(p.settings, p.hasKeywords, kwMode);
     const changesEl = document.getElementById('importChanges');
     changesEl.textContent = '';
-    const sections = Object.keys(p.changes);
-    if (!sections.length) {
+    if (!details.length) {
       const li = document.createElement('li');
       li.textContent = 'No settings would change — this backup matches what you have now.';
       changesEl.appendChild(li);
     } else {
-      sections.forEach((s) => {
+      details.forEach(({ section, lines }) => {
         const li = document.createElement('li');
-        li.textContent = s + ': ' + p.changes[s] + ' setting' + (p.changes[s] === 1 ? '' : 's') + ' will change';
+        li.textContent = (KVX_SECTION_NAMES[section] || section) + ': ' + lines.length + ' setting' + (lines.length === 1 ? '' : 's') + ' will change';
+        const ul = document.createElement('ul');
+        lines.forEach((line) => {
+          const item = document.createElement('li');
+          item.textContent = line;
+          ul.appendChild(item);
+        });
+        li.appendChild(ul);
         changesEl.appendChild(li);
       });
     }
@@ -225,8 +354,6 @@
     if (p.cleaned.length) notes.push('Some entries were dropped from these lists because they were not valid: ' + p.cleaned.join(', ') + '.');
     notes.push('Your Gemini key is not in this file and stays unchanged.');
     if (p.customSounds.length) notes.push(p.customSounds.length + ' uploaded sound(s) will be added or updated.');
-    document.getElementById('kwMode').hidden = !p.hasKeywords;
-    document.querySelector('input[name=kwmode][value=merge]').checked = true;
     document.getElementById('importNotes').textContent = notes.join(' ');
     box.hidden = false;
   }
@@ -285,7 +412,6 @@
       failed: validated.failed.filter((k) => k !== 'summary.geminiKey'),
       cleaned: validated.cleaned,
       migrated,
-      changes: backupChanges(validated.settings),
     };
     showImportPreview();
     file.value = '';
@@ -323,6 +449,10 @@
     showImportPreview();
   });
 
+  // The keyword line in the preview depends on merge vs replace, so
+  // re-render it (without resetting the choice) when the radio changes.
+  document.querySelectorAll('input[name=kwmode]').forEach((r) => r.addEventListener('change', () => showImportPreview(false)));
+
   document.getElementById('importUndo').addEventListener('click', async () => {
     if (!importSnapshot) return;
     S = importSnapshot;
@@ -334,10 +464,33 @@
     flash('Import undone');
   });
 
-  document.getElementById('reset').addEventListener('click', async () => {
-    S = kvxMerge(KVX_DEFAULTS, {});
+  /* ---------- reset: confirmation + undo (1.2.7) ---------- */
+  // Resetting used to happen on one click with no way back. Both resets now
+  // ask first and keep a snapshot for Undo, like import does. The Gemini
+  // key is never reset: re-creating one is painful, and reset is about
+  // settings, not secrets.
+  let resetSnapshot = null; // settings before the last reset, for Undo
+
+  document.getElementById('resetUndo').addEventListener('click', async () => {
+    if (!resetSnapshot) return;
+    S = resetSnapshot;
+    resetSnapshot = null;
+    document.getElementById('resetUndo').hidden = true;
     render();
     await save();
+    flash('Reset undone');
+  });
+
+  document.getElementById('reset').addEventListener('click', async () => {
+    if (!confirm('Reset all settings to their defaults?\n\nThis removes your keywords, Twitch channel mappings, muted lists and every other setting. Your Gemini key is kept, and you can undo this afterwards.')) return;
+    resetSnapshot = JSON.parse(JSON.stringify(S));
+    const key = S.summary.geminiKey;
+    S = kvxMerge(KVX_DEFAULTS, {});
+    S.summary.geminiKey = key;
+    document.getElementById('resetUndo').hidden = false;
+    render();
+    await save();
+    flash('All settings reset to defaults');
   });
 
   /* ---------- log ---------- */
@@ -513,11 +666,23 @@
   if (searchInput) searchInput.addEventListener('input', () => applySearch(searchInput.value));
 
   document.querySelectorAll('[data-reset-keys]').forEach((btn) => btn.addEventListener('click', async () => {
-    const keys = btn.dataset.resetKeys.split(',').map((s) => s.trim()).filter(Boolean);
+    // A section reset never touches the Gemini key, even if a future edit
+    // puts it back in a data-reset-keys list.
+    const keys = btn.dataset.resetKeys.split(',').map((s) => s.trim()).filter((k) => k && k !== 'summary.geminiKey');
+    const panel = btn.closest('.tab-panel');
+    const title = panel && panel.querySelector('h2') ? panel.querySelector('h2').textContent : 'this section';
+    const hasLists = keys.some((k) => Array.isArray(getPath(KVX_DEFAULTS, k)));
+    let msg = 'Reset the "' + title + '" settings to their defaults?';
+    if (hasLists) msg += '\n\nThis includes the lists in this section, such as muted words, keywords or selectors.';
+    if (panel && panel.dataset.panel === 'ai') msg += '\n\nYour Gemini key is kept.';
+    msg += '\n\nYou can undo this afterwards.';
+    if (!confirm(msg)) return;
+    resetSnapshot = JSON.parse(JSON.stringify(S));
     keys.forEach((k) => {
       const def = getPath(KVX_DEFAULTS, k);
       setPath(S, k, def === undefined ? undefined : JSON.parse(JSON.stringify(def)));
     });
+    document.getElementById('resetUndo').hidden = false;
     render();
     await save();
     flash('Section reset to defaults');

@@ -342,7 +342,7 @@
       <!-- ================= FEATURES ================= -->
       <section aria-labelledby="feat-h">
         <h2 id="feat-h">What you get</h2>
-        <p class="sub">Everything is simple. Most of it works on its own — you do not have to set anything up.</p>
+        <p class="sub">Everything is simple. The extras that are off by default say so below — turn them on in Settings when you want them.</p>
 
         <div class="feat">
           <div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#53fc18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="13" rx="3"/><path d="M8 21h8M9 10h.01M12.5 10h.01M16 10h.01M9.5 13.5c.8.7 1.6 1 2.5 1s1.7-.3 2.5-1"/></svg></div>
@@ -365,7 +365,7 @@
           <div>
             <h3>A short summary of the chat</h3>
             <p>A small bar at the top of the feed tells you, in 3–6 sentences, <strong>what chat is talking about and how it feels</strong>, refreshed every 2 minutes.</p>
-            <p class="opt"><strong>Good to know:</strong> the summary works with no setup. If you want the smarter AI version, you can add a free Gemini key in Settings later. It is <strong>optional — not required</strong>.</p>
+            <p class="opt"><strong>Good to know:</strong> the summary is off by default — turn it on in Settings (it needs combined chat turned on too). Once it is on, it works with no key. If you want the smarter AI version, you can add a free Gemini key in Settings later. It is <strong>optional — not required</strong>.</p>
           </div>
         </div>
 
@@ -381,7 +381,7 @@
           <div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#53fc18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.6"/><path d="M5 20c.8-3.4 3.6-5 7-5s6.2 1.6 7 5"/></svg></div>
           <div>
             <h3>New people stand out</h3>
-            <p>When someone writes in Twitch chat <strong>for the first time</strong>, their message gets a bright green mark. (Twitch only — Kick does not share that info yet.)</p>
+            <p>When someone writes in Twitch chat <strong>for the first time</strong>, their message gets a bright green mark. (Twitch only — Kick does not share that info yet.) Off by default — turn it on in Settings.</p>
           </div>
         </div>
 
@@ -404,22 +404,36 @@
 
       </div>
 <div id="pane-new" role="tabpanel" aria-labelledby="tab-new" hidden>
-<!-- ================= WHAT'S NEW IN 1.2.6 ================= -->
-      <section aria-labelledby="new126-h" id="whatsnew126">
-        <h2 id="new126-h">What&rsquo;s new in 1.2.6</h2>
-        <p class="sub">A combined viewer count and a new look for combo recaps.</p>
+<!-- ================= WHAT'S NEW IN 1.2.7 ================= -->
+      <section aria-labelledby="new127-h" id="whatsnew127">
+        <h2 id="new127-h">What&rsquo;s new in 1.2.7</h2>
+        <p class="sub">A safety and mentions update: nothing gets deleted by accident, and mentions stop getting missed.</p>
+        <div class="feat"><div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#53fc18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.5-3 7.6-7 9-4-1.4-7-4.5-7-9V6l7-3Z"/><path d="M9 11.8l2.2 2.2L15.4 9.8"/></svg></div><div><h3>Reset buttons ask first</h3><p>Resetting settings now asks first and can be undone, and it never deletes your Gemini key.</p></div></div>
+        <div class="feat"><div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#53fc18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.6"/><path d="M5 20c.8-3.4 3.6-5 7-5s6.2 1.6 7 5"/></svg></div><div><h3>Twitch mentions are saved too</h3><p>Mentions and keyword hits from Twitch chat now appear in your mention history, just like Kick ones.</p></div></div>
+        <div class="feat"><div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#53fc18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h10M4 18h16"/></svg></div><div><h3>Mentions are not missed while you read</h3><p>Mentions that arrive while you are scrolled up reading old messages are no longer silently dropped.</p></div></div>
+        <div class="feat"><div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#53fc18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></svg></div><div><h3>Grouped messages stay put</h3><p>Messages folded into a repeat group no longer vanish when you toggle combined chat off and back on.</p></div></div>
+        <div class="feat"><div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#53fc18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg></div><div><h3>Mention sound starts off</h3><p>The mention sound is off by default, so nothing plays until you turn it on in the K panel&rsquo;s Mentions tab.</p></div></div>
+        <div class="feat"><div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#53fc18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v10M7 8l5 5 5-5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg></div><div><h3>Import shows what will change</h3><p>Importing a settings backup now shows exactly which settings will change before you apply it.</p></div></div>
+        <div class="feat"><div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#53fc18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 4.6L18.5 9l-4.7 1.4L12 15l-1.8-4.6L5.5 9l4.7-1.4L12 3Z"/><path d="M18.5 15.5l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8.8-2Z"/></svg></div><div><h3>The summary stays on its own channel</h3><p>A chat summary can no longer appear on, or be saved for, the wrong channel if you switch channels while it is loading.</p></div></div>
+        <div class="feat"><div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#53fc18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M11 10h.01M15 10h.01M17 10h.01M7 14h10"/></svg></div><div><h3>Hotkeys wait while a panel is open</h3><p>The S, L, I and / hotkeys no longer fire while the K panel or another panel is open.</p></div></div>
+      </section>
+
+<!-- ================= ALSO NEW SINCE 1.2.3 (1.2.4-1.2.6 features, new to Chrome) ================= -->
+      <section aria-labelledby="new123plus-h" id="whatsnew123plus">
+        <h2 id="new123plus-h">Also new since 1.2.3</h2>
+        <p class="sub">Chrome jumps straight from 1.2.3 to 1.2.7, so everything below is new here too: mention sounds, a mention history that stays, hard pause, doubled-emote fixes and more.</p>
+        <div class="feat"><div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#53fc18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg></div><div><h3>Mention sounds</h3><p>When someone mentions you or says one of your keywords, a short sound can play — pick from <strong>six built-in sounds</strong> or upload your own.</p></div></div>
+        <div class="feat"><div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#53fc18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v16M7 9l5-5 5 5M7 15l5 5 5-5"/></svg></div><div><h3>Sound settings sync</h3><p>Your sound choices sync through <strong>Chrome sync</strong>, so they follow you to your other devices; uploaded sound files stay on this device.</p></div></div>
+        <div class="feat"><div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#53fc18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h10M4 18h16"/></svg></div><div><h3>Keywords match whole words</h3><p>Keywords now match <strong>whole words only</strong>, so &ldquo;ice&rdquo; no longer triggers on &ldquo;police&rdquo;.</p></div></div>
+        <div class="feat"><div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#53fc18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.5-3 7.6-7 9-4-1.4-7-4.5-7-9V6l7-3Z"/><path d="M9 11.8l2.2 2.2L15.4 9.8"/></svg></div><div><h3>Mention history that stays</h3><p>Your last <strong>100 mentions and keyword hits</strong> are stored <strong>on your device for 7 days</strong>, so they are still there after a reload or channel change — and you can clear them any time with the Clear button in the Mentions tab.</p></div></div>
         <div class="feat"><div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#53fc18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 19v-1a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v1M9 10a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM22 19v-1a4 4 0 0 0-3-3.8M16 4.2a3 3 0 0 1 0 5.6"/></svg></div><div><h3>Kick and Twitch viewers added together</h3><p>Next to Kick&rsquo;s &ldquo;watching&rdquo; count, a total in ( ) adds the Twitch viewers, for example <strong>17,162 (62,302) watching</strong>. It needs combined chat turned on, and is hidden when the channel is not live on Twitch or the count cannot be loaded.</p></div></div>
         <div class="feat"><div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#53fc18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></svg></div><div><h3>A new combo recap</h3><p>The row left behind when a combo ends now shows a <strong>COMBO</strong> tag, a larger emote, and the name and final count in bold.</p></div></div>
         <div class="feat"><div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#53fc18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3s6 6.500 6 11a6 6 0 0 1-12 0c0-4.500 6-11 6-11z"/></svg></div><div><h3>Recap colored by combo size</h3><p>The whole row takes the color of the final count, with a matching glowing border: green under 20, yellow from 20, orange from 40 and pink from 60. The live combo badge now changes color at the same numbers.</p></div></div>
         <div class="feat"><div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#53fc18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h10M4 18h16"/></svg></div><div><h3>Fixed: combo recap alignment</h3><p>The recap now starts at the same left edge as other chat messages.</p></div></div>
-      </section>
-
-      <details class="old"><summary>Version 1.2.4</summary>
-<!-- ================= WHAT'S NEW IN 1.2.4 ================= -->
-      <section aria-labelledby="new124-h" id="whatsnew124">
-        <h2 id="new124-h">What&rsquo;s new in 1.2.4</h2>
-        <p class="sub">A stability and correctness update for busy combined chats.</p>
-        <div class="feat"><div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#53fc18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5v14M16 5v14"/></svg></div><div><h3>Scrolling up now pauses the chat until you resume</h3><p>Scroll up and the combined feed freezes exactly where you are: nothing shifts, and nothing you are reading gets trimmed away. Scrolling back to the bottom does <strong>not</strong> resume it any more. Press the <strong>&ldquo;Paused &mdash; &darr; Resume (N new)&rdquo;</strong> button, or the <strong>L</strong> key, to jump back to live. New messages are held in the background (up to 5,000) and appear all at once when you resume.</p></div></div>
+        <div class="feat"><div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#53fc18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.6"/><path d="M5 20c.8-3.4 3.6-5 7-5s6.2 1.6 7 5"/></svg></div><div><h3>Mentions are easier to catch</h3><p>Messages that mention your username count with or without the <strong>@</strong>, and Kick replies to you count as mentions too. Typing in the extension&rsquo;s text boxes no longer triggers Kick shortcuts like C (clip) or M (mute).</p></div></div>
+        <div class="feat"><div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#53fc18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10.2 9.3v5.4l4.8-2.7-4.8-2.7Z" fill="#53fc18" stroke="none"/></svg></div><div><h3>One Live catch-up setting</h3><p>&ldquo;Live catch-up&rdquo; and &ldquo;Auto-recover a frozen stream&rdquo; are now one setting: it speeds up a little when the stream falls behind, jumps to live if it is far behind, and restarts a frozen stream. The Snap / Live toolbar also stays off the minimized player, so it no longer covers its close button.</p></div></div>
+        <div class="feat"><div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#53fc18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 4.6L18.5 9l-4.7 1.4L12 15l-1.8-4.6L5.5 9l4.7-1.4L12 3Z"/></svg></div><div><h3>Doubled emotes fixed</h3><p>Emotes that 7TV replaces no longer paint <strong>twice</strong> (&ldquo;ew ew&rdquo;), message text no longer doubles next to emotes, your own message no longer shows twice, and duplicate Twitch messages are properly skipped.</p></div></div>
+        <div class="feat"><div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#53fc18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5v14M16 5v14"/></svg></div><div><h3>Scrolling up now pauses the chat until you resume</h3><p>Scroll up and the combined feed freezes exactly where you are: nothing shifts, and nothing you are reading gets trimmed away. Scrolling back to the bottom does <strong>not</strong> resume it any more. Press the <strong>&ldquo;Paused &mdash; &darr; Resume (N new)&rdquo;</strong> button, or the <strong>L</strong> key, to jump back to live. New messages are held in the background (up to 5,000 held); when you resume, the newest 500 appear.</p></div></div>
         <div class="feat"><div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#53fc18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></svg></div><div><h3>Emote combos are off by default, and much lighter</h3><p>Combos are now off on new installs; turn them on in Options if you like them. Existing settings are kept. Only one combo shows at a time; another that is still going takes over when it ends. When combos are on, their animations no longer slow down a very fast chat, and checking for duplicate Twitch messages is faster, especially while the chat is paused.</p></div></div>
         <div class="feat"><div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#53fc18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18M3 12h18"/><path d="M5 5l14 14M19 5L5 19"/></svg></div><div><h3>More reliable feed recovery</h3><p>Empty and collapsed feed states are handled more carefully. Recovery is verified before diagnostics report success, and true zero-height rows can trigger a rebuild of both Kick and Twitch rows.</p></div></div>
         <div class="feat"><div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#53fc18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16M4 12h16M4 19h16"/><path d="M8 3v4M16 10v4M10 17v4"/></svg></div><div><h3>More accurate moderation cleanup</h3><p>Deletes match the original feed message when possible. Ambiguous matches are not guessed, and repeat groups keep the right count when a folded message or the group's first message is deleted.</p></div></div>
@@ -430,8 +444,6 @@
         <div class="feat"><div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#53fc18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5v14M16 5v14"/></svg></div><div><h3>Updates open on What&rsquo;s new</h3><p>When an update opens this page, you land on the release notes.</p></div></div>
         <div class="feat"><div class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#53fc18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5v14M16 5v14"/></svg></div><div><h3>A Set it up button</h3><p>Settings are now one click away, right next to the tabs on this page.</p></div></div>
       </section>
-
-      </details>
 
       <details class="old"><summary>Version 1.2.3</summary>
 <!-- ================= WHAT'S NEW IN 1.2.3 ================= -->
@@ -542,6 +554,7 @@
             <span class="d">Report a bug, or look at the code. It is all open.</span>
           </a>
         </div>
+        <p class="rate">Like it? Please rate us: <a href="https://chromewebstore.google.com/detail/kick-companion/faoedjbbfalfepcdpiljcgimkkhohfna" target="_blank" rel="noopener">Chrome Web Store</a></p>
         <p class="fineprint">Kick Companion is free. No account. No tracking. It only works on Kick pages.</p>
         <p class="fineprint">Kick Companion is not affiliated with, endorsed by, or sponsored by Kick or Twitch.</p>
       </footer>

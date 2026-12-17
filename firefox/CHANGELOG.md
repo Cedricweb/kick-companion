@@ -1,3 +1,14 @@
+# Kick Companion 1.2.7 — Firefox build
+
+- **Reset buttons ask first and can be undone.** "Reset this section" and "Reset to defaults" in Options now ask for confirmation and offer an undo, and resetting never deletes your Gemini key.
+- **Twitch mentions appear in mention history.** Mentions, keyword hits and replies from Twitch chat are now recorded in the Mentions tab and the unread count, just like Kick ones.
+- **Mentions are no longer missed while scrolled up.** Mentions that arrive while you are reading old messages are now saved instead of being silently dropped.
+- **Grouped messages no longer vanish.** Messages folded into a repeat group now come back when combined chat is toggled off and on, or the feed remounts.
+- **Mention sound is off by default on new installs.** Existing settings are kept; new installs stay silent until you turn the sound on.
+- **Import preview shows exactly what will change.** Importing a settings backup now lists the actual setting values that will change, not just counts, before you apply it.
+- **Summary can no longer land on the wrong channel.** Switching channels while a summary is loading no longer shows or saves the previous channel's summary on the new one.
+- **Hotkeys no longer fire while a panel is open.** The S, L, I and / hotkeys wait while the K panel or another panel is open.
+
 # Kick Companion 1.2.6 — Firefox build
 
 - **Mention sounds.** Six built-in sounds (Digital Spark by default, Glass Chime, Soft Pop, Arcade Coin, Wood Knock, Sonar Ping), each with a preview button, plus your own uploads (up to 1 MB each). Volume slider, mute switch, 3-second cooldown, one sound at a time across tabs. Silent while you are viewing chat unless you turn that on.

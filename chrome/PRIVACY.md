@@ -1,6 +1,6 @@
 # Privacy Policy — Kick Companion
 
-Last updated: 11 December 2026
+Last updated: 14 December 2026
 
 Kick Companion is a browser extension that improves watching streams on
 kick.com. It has no account, no developer server, no analytics, no tracking
@@ -21,7 +21,8 @@ and is never sent to the developer. Exporting your settings leaves out secrets (
 below).
 
 Your mention sound preferences (chosen sound, volume, mute, play-while-viewing)
-are also saved to browser sync (Chrome Sync), if you use it. Uploaded sound files are stored
+are also saved to Chrome sync, if you use it, so they follow your Chrome
+profile to your other devices. Uploaded sound files are stored
 only on your device and in backup files you export.
 
 ## Data sent elsewhere — only when you use those features
@@ -83,4 +84,4 @@ nothing to the developer — there is no developer server to send it to.
 
 If this policy changes, the updated version will ship with the extension.
 Questions can be sent to the developer through the support link on the
-Firefox Add-ons listing.
+Chrome Web Store listing.

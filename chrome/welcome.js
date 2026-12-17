@@ -226,7 +226,7 @@
     var out = [];
     d.default_sets.forEach(function (id) {
       d.sets[id].emoticons.forEach(function (e) {
-        if (!e.modifier && !e.hidden) out.push({ name: e.name, url: e.urls['2'] || e.urls['1'] });
+        if (!e.modifier && !e.hidden) { var u = e.urls['2'] || e.urls['1']; if (u && u.indexOf('//') === 0) u = 'https:' + u; out.push({ name: e.name, url: u }); }
       });
     });
     return out;

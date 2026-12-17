@@ -131,7 +131,7 @@
   };
 
   window.addEventListener('error', (ev) => {
-    if (ev.filename && (ev.filename.indexOf('chrome-extension') !== -1 || ev.filename.indexOf('moz-extension') !== -1)) {
+    if (ev.filename && (ev.filename.indexOf('moz-extension') !== -1 || ev.filename.indexOf('chrome-extension') !== -1)) {
       log('error', 'Uncaught: ' + ev.message, { where: ev.filename.split('/').pop() + ':' + ev.lineno });
     }
   });
@@ -474,11 +474,43 @@
     return list.some((p) => (p.re ? p.re.test(text) : low.includes(p.t)));
   }
 
-  // The background page plays the sound, so only one plays across all tabs.
+  // Chrome MV3: the service worker decides whether a mention may ping (mute,
+  // viewing-chat, cooldown — one sound across all tabs), but it cannot play
+  // audio, so this tab plays it and reports the outcome back.
+  let kvxAudio = null, kvxAudioToken = 0;
+  function stopMentionSound() {
+    if (kvxAudio) { try { kvxAudio.pause(); } catch (_) { /* already gone */ } URL.revokeObjectURL(kvxAudio.src); kvxAudio = null; }
+  }
+  async function playMentionSound(id, volume) {
+    stopMentionSound();
+    const mine = ++kvxAudioToken;
+    try {
+      const custom = (await loadSounds()).find((c) => c.id === id);
+      // A custom sound that is not on this device (synced choice) falls back to Digital Spark.
+      const blob = custom ? await (await fetch(custom.data)).blob() : new Blob([kvxSoundWav(id)], { type: 'audio/wav' });
+      if (mine !== kvxAudioToken) return { ok: false };
+      const a = kvxAudio = new Audio(URL.createObjectURL(blob));
+      a.volume = Math.max(0, Math.min(100, Number(volume) || 0)) / 100;
+      const done = () => { if (kvxAudio === a) stopMentionSound(); };
+      a.onended = done; a.onerror = done;
+      await a.play();
+      return { ok: true };
+    } catch (e) {
+      if (mine === kvxAudioToken) stopMentionSound();
+      return { ok: false, error: String((e && e.name) || e) };
+    }
+  }
+  async function requestMentionSound(active) {
+    let res = null;
+    try { res = await api.runtime.sendMessage({ type: 'kvxMentionSound', active }); } catch (_) { return; /* extension reloaded */ }
+    if (!res || !res.play) return;
+    const r = await playMentionSound(res.id, res.volume);
+    send({ type: 'kvxSoundPlayed', ok: !!r.ok, error: r.error || null });
+  }
   function mentionSound(row) {
     const onScreen = row.getClientRects().length > 0 || !!(feedEl && feedEl.getClientRects().length);
     const active = document.visibilityState === 'visible' && document.hasFocus() && onScreen;
-    send({ type: 'kvxMentionSound', active });
+    requestMentionSound(active).catch(() => {});
   }
   function send(msg) {
     try { const p = api.runtime.sendMessage(msg); if (p && p.catch) p.catch(() => {}); } catch (e) { /* extension reloaded */ }
@@ -1058,7 +1090,7 @@
       radio.type = 'radio'; radio.name = 'kvx-sound'; radio.checked = s.id === chosen;
       radio.addEventListener('change', () => saveSoundChoice(s.id));
       label.append(radio, s.name);
-      row.append(label, button('▶', 'Preview ' + s.name, () => api.runtime.sendMessage({ type: 'kvxPreviewSound', id: s.id, volume: Number(ui.root.getElementById('sv').value) })
+      row.append(label, button('▶', 'Preview ' + s.name, () => playMentionSound(s.id, Number(ui.root.getElementById('sv').value))
         .then((r) => { if (r && r.error) flash('Could not play: ' + r.error); }, () => flash('Reload this tab and try again'))));
       if (s.data) row.append(button('×', 'Delete ' + s.name, async () => {
         await api.storage.local.set({ kvxCustomSounds: (await loadSounds()).filter((c) => c.id !== s.id) });
@@ -1097,11 +1129,11 @@
     more.textContent = ui.allMentions ? 'Show latest 5' : 'Show all ' + mentions.length;
     mentions.slice(ui.allMentions ? 0 : -5).reverse().forEach((m) => {
       const row = document.createElement('div');
-      row.className = 'm ' + m.kind;
+      row.className = 'm ' + m.kind + ' ' + (m.platform || 'kick');
       const time = new Date(m.t).toTimeString().slice(0, 5);
       const who = document.createElement('b');
       who.textContent = m.user || '?';
-      row.append(time + ' ', who, ': ' + m.text);
+      row.append(time + ' ', who, (m.platform === 'twitch' ? ' (Twitch)' : '') + ': ' + m.text);
       row.addEventListener('click', () => {
         if (m.el && m.el.isConnected) {
           m.el.scrollIntoView({ block: 'center', behavior: 'smooth' });
@@ -1129,7 +1161,7 @@
   function persistMentions() {
     const cutoff = Date.now() - MENTION_TTL;
     const serial = mentions.filter((m) => m.t >= cutoff).slice(-MENTION_MAX)
-      .map(({ t, user, text, kind, channel }) => ({ t, user, text, kind, channel: channel || '' }));
+      .map(({ t, user, text, kind, channel, platform }) => ({ t, user, text, kind, channel: channel || '', platform: platform === 'twitch' ? 'twitch' : 'kick' }));
     mentionSaveChain = mentionSaveChain.then(() => api.storage.local.set({ [MENTION_STORAGE_KEY]: serial })).catch(() => {});
   }
 
@@ -1139,14 +1171,14 @@
       const cutoff = Date.now() - MENTION_TTL;
       const rows = Array.isArray(stored[MENTION_STORAGE_KEY]) ? stored[MENTION_STORAGE_KEY] : [];
       rows.filter((m) => m && Number.isFinite(m.t) && m.t >= cutoff && typeof m.text === 'string')
-        .slice(-MENTION_MAX).forEach((m) => mentions.push({ t: m.t, user: String(m.user || '?'), text: m.text.slice(0, 200), kind: m.kind === 'mention' ? 'mention' : 'keyword', channel: String(m.channel || ''), el: null }));
+        .slice(-MENTION_MAX).forEach((m) => mentions.push({ t: m.t, user: String(m.user || '?'), text: m.text.slice(0, 200), kind: m.kind === 'mention' ? 'mention' : 'keyword', channel: String(m.channel || ''), platform: m.platform === 'twitch' ? 'twitch' : 'kick', el: null }));
       if (ui) { renderMentions(); updateBadge(); }
       if (rows.length !== mentions.length) persistMentions();
     } catch (_) {}
   }
 
-  function addMention(el, user, text, kind) {
-    mentions.push({ t: Date.now(), user, text: text.slice(0, 200), kind, channel: location.pathname, el });
+  function addMention(el, user, text, kind, platform) {
+    mentions.push({ t: Date.now(), user, text: text.slice(0, 200), kind, channel: location.pathname, platform: platform === 'twitch' ? 'twitch' : 'kick', el });
     if (mentions.length > MENTION_MAX) mentions.shift();
     persistMentions();
     unread += 1;
@@ -2603,8 +2635,25 @@
   function onKeyDown(e) {
     if (!S.ui.hotkeys || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
     const t = e.composedPath()[0];
+    // Typing (including sliders, which are INPUTs, and selects, where a
+    // letter jumps to an option) always wins. Escape is never handled
+    // here, so panel Escape-to-close keeps working.
     if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
     const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+    // (1.2.7) no hotkeys while one of our panels/popups is open: S used to
+    // screenshot behind the K panel. Swallow the hotkey keys so Kick's own
+    // shortcuts do not fire behind the panel either.
+    const panelOpen = (ui && ui.open) || feedDiagOpen || modLogOpen || feedEditing ||
+      (searchUI && searchUI.host.isConnected && searchUI.host.style.display !== 'none') ||
+      (userUI && userUI.host.isConnected && userUI.host.style.display !== 'none');
+    if (panelOpen && k.length === 1 && 'sli/'.includes(k)) {
+      e.stopPropagation();
+      if (k === '/') e.preventDefault(); // no browser quick-find behind the panel
+      return;
+    }
+    // (1.2.7) a focused button/slider owns the keyboard: pressing S with a
+    // slider or button focused must not screenshot.
+    if (t && (t.tagName === 'BUTTON' || (t.getAttribute && t.getAttribute('role') === 'slider'))) return;
     if ('sli/'.includes(k) && k.length === 1) { bump('key:' + k); crumb('hotkey ' + k); }
     if (k === 's' && mainVideo()) screenshot();
     else if (k === 'l' && (feedPaused || mainVideo())) { if (feedPaused) feedResume(); if (mainVideo()) goLive(); } // (1.2.4) L also resumes a paused combined feed
@@ -2618,17 +2667,50 @@
     if (k !== '/') e.stopPropagation();
   }
 
-  /* ---------- stream info from the background script ---------- */
+  /* ---------- stream info (fetched in this tab) ---------- */
 
   let infoAt = 0;
+  /* Chrome MV3 (Option A): the Kick channel lookup used to live in the background;
+     the background is now a service worker, so this fetch runs in the Kick tab
+     itself, where Kick's cookies are already present. Same shape as the old
+     background fetchChannel. */
+  function parseChannelStart(v) {
+    if (!v) return null;
+    const iso = /[zZ]|[+-]\d\d:?\d\d$/.test(v) ? v : v.replace(' ', 'T') + 'Z';
+    const t = Date.parse(iso);
+    return Number.isFinite(t) ? t : null;
+  }
+  async function fetchChannelLocal(slug) {
+    const key = String(slug || '').toLowerCase();
+    const res = await fetch('https://kick.com/api/v2/channels/' + encodeURIComponent(key), { credentials: 'include', headers: { Accept: 'application/json' } });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const j = await res.json();
+    const ls = j && j.livestream;
+    return {
+      slug: key,
+      name: (j && j.user && j.user.username) || slug,
+      live: !!ls,
+      viewers: ls ? ls.viewer_count : null,
+      title: ls ? ls.session_title : null,
+      category: ls && ls.categories && ls.categories[0] ? ls.categories[0].name : null,
+      startedAt: ls ? parseChannelStart(ls.created_at || ls.start_time) : null,
+      followers: Number.isFinite(Number(j && (j.followers_count != null ? j.followers_count : j.followersCount))) ? Number(j.followers_count != null ? j.followers_count : j.followersCount) : null,
+      avatar: (j && j.user && (j.user.profile_pic || j.user.profilePic)) || null,
+      userId: (j && j.user && j.user.id) || (j && j.user_id) || null,
+      channelId: (j && j.id) || null,
+      chatroomId: (j && j.chatroom && j.chatroom.id) || null,
+      verified: !!(j && j.verified),
+      language: ls && ls.language ? String(ls.language) : null,
+      mature: !!(ls && ls.is_mature),
+      thumbnail: (() => { const th = ls && ls.thumbnail; if (!th) return null; const u = typeof th === 'string' ? th : (th.url || th.src || String(th.srcset || '').split(' ')[0]); return /^https:\/\//.test(u || '') ? u : null; })()
+    };
+  }
+
   function refreshChannelInfo() {
     const slug = channelSlug();
     if (!slug || !S.ui.showStats || Date.now() - infoAt < 30000) return;
     infoAt = Date.now();
-    try {
-      const p = api.runtime.sendMessage({ type: 'channelInfo', slug });
-      if (p && p.then) p.then((res) => { channelInfo = res && res.ok ? res.data : null; }).catch(() => {});
-    } catch (e) { /* extension reloaded */ }
+    fetchChannelLocal(slug).then((data) => { channelInfo = data; }).catch(() => { channelInfo = null; });
   }
 
   /* ---------- combined viewers: Kick's "17,162 watching" line gets "(Kick + Twitch)" ---------- */
@@ -2695,8 +2777,13 @@
     if (slug && S.chat.combinedTwitchChat && Date.now() - cvAt >= 30000) {
       cvAt = Date.now();
       try {
-        const p = api.runtime.sendMessage({ type: 'kvxViewers', slug, twitch: twitchOverrideFor(slug) });
-        if (p && p.then) p.then((res) => { if (slug === cvSlug) { cvData = res && res.ok ? res.data : null; cvError = res && res.ok ? '' : String((res && res.error) || 'no reply'); cvRender(); } }).catch((e) => { cvError = String((e && e.message) || e); });
+        // Chrome: the Twitch module runs in this tab, so ask it directly
+        // (Firefox sends a kvxViewers message to its background page).
+        const p = (typeof KvxMerged !== 'undefined' && KvxMerged.combinedViewers)
+          ? KvxMerged.combinedViewers(slug, twitchOverrideFor(slug))
+          : Promise.reject(new Error('Twitch module not loaded'));
+        p.then((data) => { if (slug === cvSlug) { cvData = data || null; cvError = data ? '' : 'no reply'; cvRender(); } })
+          .catch((e) => { if (slug === cvSlug) { cvData = null; cvError = String((e && e.message) || e); cvRender(); } });
       } catch (e) { /* extension reloaded */ }
     }
     cvRender();
@@ -3350,7 +3437,24 @@
     // rows appearing now are new, not the initial backlog — livePassSeen
     // distinguishes the baseline pass from later ones.
     if ((knownCounts.size || livePassSeen) && Date.now() >= countQuietUntil) {
-      if (!atBottom) bump('live:paused');
+      if (!atBottom) {
+        bump('live:paused');
+        // (1.2.7) scrolled up reading history: rows Kick loads above are old
+        // messages and must stay non-fresh (no false mention alerts, no
+        // history rows mirrored as live), but a genuinely new message
+        // appended below still has to reach mention detection. New
+        // messages are the ones past every data-index seen before this
+        // pass (maxIdx is only advanced at the end of the pass), so queue
+        // fresh occurrences for those only, capped by the fingerprint
+        // increase. knownCounts is updated below either way, so scrolling
+        // back down cannot count the same message a second time.
+        const newByFp = new Map();
+        order.forEach((o) => { if (o.idx > maxIdx) newByFp.set(o.fp, (newByFp.get(o.fp) || 0) + 1); });
+        counts.forEach((n, fp) => {
+          const d = Math.min(n - (knownCounts.get(fp) || 0), newByFp.get(fp) || 0);
+          if (d > 0) freshQueue.set(fp, d);
+        });
+      }
       else {
         let total = 0;
         const found = [];
@@ -3829,6 +3933,7 @@
   const twitchSeenMsgIds = new Set(); // (1.2.5) every Twitch chat message id the feed has accepted: survives repeat-group folding and trimming, so a redelivered message is never added twice
   let sumEl = null, sumTextEl = null, sumMetaEl = null, sumDetailEl = null, sumHidden = false, sumDetailOpen = false; // (1.12.29) pinned chat summary bar; sumHidden was dropped by the 1.12.37 edit and broke every feed mount in Firefox strict mode (fixed 1.12.38)
   let sumLastAt = 0, sumBusy = false, sumLastLines = []; // last summary time; a summary is already being written
+  let sumRunGen = 0; // (1.2.7) bumped on feed unmount: a summary run from before the unmount (previous channel) must discard its result instead of rendering/saving it on the new channel
   let sumPrevExtract = null; // (1.2.2) the previous window's extraction, in memory only: the AI is told how the mood changed since the last summary. Never stored — the saved-summary rule (last summary per channel only) stands.
   let sumRateBaseline = 0, sumLastSpikeAt = 0; // (1.2.0) rolling chat-speed baseline for spike detection
   let feedPending = [], feedIO = null, feedTwitchIds = new Map();   // rows waiting to be attached in the next frame; observer that pauses animated emotes outside the view
@@ -4984,7 +5089,9 @@
   async function summaryLoadSaved() {
     try {
       const ch = mergedChannel(); if (!ch) return;
+      const gen = sumRunGen; // (1.2.7) capture mount + channel: a load that lands after a channel switch must not paint the old channel's recap on the new bar
       const o = await api.storage.local.get('kvxSummaryLast');
+      if (gen !== sumRunGen || mergedChannel() !== ch) return;
       const saved = (o.kvxSummaryLast || {})[ch];
       if (saved && saved.text) {
         sumLastAt = saved.at || 0;
@@ -4993,10 +5100,15 @@
       }
     } catch (_) { /* no saved summary */ }
   }
-  async function summarySave(text, kind, extra) {
+  async function summarySave(text, kind, extra, channel) {
     try {
-      const ch = mergedChannel(); if (!ch) return;
+      // (1.2.7) save under the channel the run started on, and only while
+      // it is still the current channel — never under the new channel
+      // after a switch mid-run.
+      const ch = channel || mergedChannel(); if (!ch) return;
+      if (mergedChannel() !== ch) return;
       const o = await api.storage.local.get('kvxSummaryLast');
+      if (mergedChannel() !== ch) return;
       const all = o.kvxSummaryLast || {};
       // (1.2.2) the saved recap keeps the top emote and the repeated
       // question too, so the offline bar still shows the image and the bold
@@ -5011,9 +5123,9 @@
   function summaryChannelContext() {
     // (1.2.0) stream title/category as background context only — never printed
     // in the summary. Uses the channel info already available in the tab:
-    // Firefox asks the background (channelInfo), which already has that
-    // lookup. Best-effort and never slow: a lookup that takes over 2s is
-    // skipped for this run and retried next time.
+    // Chrome fetches it in-tab (fetchChannelLocal); Firefox asks the background
+    // (channelInfo), which already has that lookup. Best-effort and never slow:
+    // a lookup that takes over 2s is skipped for this run and retried next time.
     if (channelInfo && (channelInfo.title || channelInfo.category)) return Promise.resolve({ title: channelInfo.title || null, category: channelInfo.category || null });
     if (sumInfoPromise) return sumInfoPromise;
     const slug = mergedChannel();
@@ -5021,9 +5133,8 @@
     sumInfoPromise = (async () => {
       try {
         let data = null;
-        const p = api.runtime.sendMessage({ type: 'channelInfo', slug });
-        const res = p && p.then ? await p : null;
-        data = res && res.ok ? res.data : null;
+        if (typeof fetchChannelLocal === 'function') data = await fetchChannelLocal(slug);
+        else { const p = api.runtime.sendMessage({ type: 'channelInfo', slug }); const res = p && p.then ? await p : null; data = res && res.ok ? res.data : null; }
         if (data) channelInfo = data;
         return data ? { title: data.title || null, category: data.category || null } : null;
       } catch (_) { return null; }
@@ -5038,9 +5149,17 @@
       return;
     }
     sumBusy = true;
+    // (1.2.7) capture the channel and mount generation up front: if the
+    // user switches channel while this run is awaiting, the result is
+    // discarded silently — never rendered on, or saved under, the new
+    // channel — and it must not clear sumBusy under a newer run.
+    const ch = mergedChannel();
+    const gen = sumRunGen;
+    const stale = () => gen !== sumRunGen || mergedChannel() !== ch;
     sumLastLines = lines.slice(); // (1.12.37) kept for the expandable detail view
     const raw = summaryRawWindow();
     const ctx = await summaryChannelContext(); // (1.2.0) stream context for the AI; never printed in the summary
+    if (stale()) { if (gen === sumRunGen) sumBusy = false; return; }
     const ex = summaryExtract(lines, raw, ctx);
     if (sumMetaEl) sumMetaEl.textContent = 'Updating…';
     const key = String((S.summary && S.summary.geminiKey) || '').trim();
@@ -5053,18 +5172,30 @@
       sumLastAt = Date.now();
       sumPrevExtract = ex;
       summaryRender(local.text, 'local', sumLastAt, 'This is the basic local summary. It\'s much simpler than the AI one — a free Gemini key unlocks the full version.', renderExtra);
-      summarySave(local.text, 'local', saveExtra);
+      summarySave(local.text, 'local', saveExtra, ch);
     } else {
       // (1.2.2) the sample is anonymised first: usernames never leave the
       // tab. The background gets the counted facts plus the sample.
+      // (1.2.7) the extraction's quoted example/question are chat text too
+      // and were sent verbatim: strip sender names from them (and drop
+      // any topic that is just a sender's name) before anything is sent.
+      // The local render/save above keeps the original quotes.
       const sample = summaryStripUsernames(lines, raw.users);
+      const stripOne = (s) => summaryStripUsernames([s || ''], raw.users)[0] || '';
+      const senderNames = new Set(raw.users.map((u) => String(u || '').toLowerCase()));
+      const exAi = Object.assign({}, ex, {
+        example: stripOne(ex.example),
+        question: ex.question ? Object.assign({}, ex.question, { text: stripOne(ex.question.text) }) : null,
+        topics: (ex.topics || []).filter((t) => !senderNames.has(String(t.word || '').toLowerCase()))
+      });
       let res = null;
-      try { res = await api.runtime.sendMessage({ type: 'kvxChatSummary', channel: mergedChannel(), extraction: ex, sample, model: String((S.summary && S.summary.model) || 'fast'), context: ctx }); } catch (_) { res = null; }
+      try { res = await api.runtime.sendMessage({ type: 'kvxChatSummary', channel: ch, extraction: exAi, sample, model: String((S.summary && S.summary.model) || 'fast'), context: ctx }); } catch (_) { res = null; }
+      if (stale()) { if (gen === sumRunGen) sumBusy = false; return; }
       if (res && res.ok && res.text) {
         sumLastAt = Date.now();
         sumPrevExtract = ex;
         summaryRender(res.text, 'ai', sumLastAt, '', renderExtra);
-        summarySave(res.text, 'ai', saveExtra);
+        summarySave(res.text, 'ai', saveExtra, ch);
       } else if (res && res.error === 'bad-key') {
         // the key they entered does not work: say so plainly. No local
         // summary here, and the error is never saved over a good one.
@@ -5080,7 +5211,7 @@
       }
     }
     if (sumDetailOpen) summaryDetailRender(); // keep the expanded view in step with the new summary
-    sumBusy = false;
+    if (gen === sumRunGen) sumBusy = false; // (1.2.7) a stale run must not clear the flag under a newer run
   }
   function summaryTick() {
     if (!S.summary || !S.summary.enabled || !feedEl) return;
@@ -6078,7 +6209,10 @@
     const kw = hit(rules.keywords, text);
     const mentionName = myNameNow();
     const plainNameMention = mentionName ? new RegExp('(^|[^a-z0-9_])' + escapeRe(mentionName) + '(?=$|[^a-z0-9_])', 'i').test(text) : false;
-    const replyToMe = false; // Twitch messages currently provide no reply-preview DOM in this panel.
+    // (1.2.7) the background forwards Twitch's reply-parent login: a reply
+    // to you is a personal mention even when the text never repeats your name.
+    const replyParent = typeof m.replyParentUser === 'string' ? m.replyParentUser.replace(/^@/, '').toLowerCase() : '';
+    const replyToMe = !!(mentionName && replyParent && replyParent === mentionName.replace(/^@/, '').toLowerCase());
     const men = !!(h.mentions && mentionName && !own && (plainNameMention || replyToMe));
     // Mention/keyword sound is handled on fresh Twitch PRIVMSG arrivals,
     // not in twitchApplyFlags(), which also runs during settings re-filtering.
@@ -6103,6 +6237,7 @@
       if (men) out.hl.push('mention');
     }
     out.sound = sound;
+    out.men = men; out.kw = kw; // (1.2.7) mergedAddMessage records these in mention history, like Kick rows
     return out;
   }
   function twitchApplyFlags(entry) {
@@ -6119,8 +6254,9 @@
     // messages for mention sounds while the Twitch IRC connection is active.
     if (!feedEl) {
       const flags = twitchFlags(m);
+      if (flags.sound) addMention(null, m.user || '?', m.text || '', flags.men ? 'mention' : 'keyword', 'twitch'); // (1.2.7) history + unread badge, not just the sound
       if (flags.sound && Date.now() > quietUntil) {
-        send({ type: 'kvxMentionSound', active: document.visibilityState === 'visible' && document.hasFocus() });
+        requestMentionSound(document.visibilityState === 'visible' && document.hasFocus()).catch(() => {});
       }
       return;
     }
@@ -6160,8 +6296,12 @@
     twitchApplyFlags(entry);
     // Match Kick's sound behavior: only fresh, visible messages from other
     // users trigger it; muted/filtered rows and our own messages stay silent.
-    if (!entry.node.classList.contains('kvx-hidden') && twitchHighlightFlags.sound && Date.now() > quietUntil) {
-      mentionSound(entry.node);
+    // (1.2.7) the same hits also enter mention history + the unread badge,
+    // like Kick mentions; history is not gated on the quiet window, the
+    // sound is — exactly as on the Kick path.
+    if (!entry.node.classList.contains('kvx-hidden') && twitchHighlightFlags.sound) {
+      addMention(entry.node, m.user || '?', m.text || '', twitchHighlightFlags.men ? 'mention' : 'keyword', 'twitch');
+      if (Date.now() > quietUntil) mentionSound(entry.node);
     }
     trMarkBody(entry);
     // Combo tracking sees every real message. Filter-hidden rows never feed combos.
@@ -6183,7 +6323,7 @@
   /* ----- Twitch system rows (1.12.23, items 9 + 10) -----
      Moderation (timeout / ban / delete / clear / slow / subs-only / emote-only)
      and events (sub / resub / gift / mystery gift / raid / ritual / Bits badge)
-     arrive as kvxMergedTwitchEvent from the background. They are one-line rows,
+     arrive as kvxMergedTwitchEvent from the Twitch module in this tab. They are one-line rows,
      collapsed by default: click to expand the full detail (system message,
      deleted text, counts). They are never hidden by the word/user filters — like Kick's own system rows, they are about the chat, not a message.
      A CLEARMSG also marks the deleted Twitch row in the feed (dimmed + a note),
@@ -6533,6 +6673,21 @@
     feedDiagEl = feedDiagBtn = feedRetryBtn = null; feedDiagOpen = false;
     modLogEl = feedModBtn = null; modLogOpen = false; modLog = []; // (1.2.3) the log is per feed mount (a new channel starts a fresh log)
     sumEl = sumTextEl = sumMetaEl = sumDetailEl = null; sumHidden = false; sumDetailOpen = false; sumLastAt = 0; sumBusy = false; sumLastLines = [];
+    sumRunGen += 1; // (1.2.7) any summary still in flight belongs to the old mount/channel: its result is discarded when it lands
+    // (1.2.7) clear per-entry group state before dropping the groups: the
+    // stale-entry guard in mirrorKick exempts grouped entries (folded
+    // members are deliberately not in feedEntries), so a grouped entry
+    // that kept its .group across the unmount refreshed its detached node
+    // on remount and never re-entered the feed — grouped Kick rows
+    // vanished after toggling combined chat. With .group cleared, the
+    // guard drops the stale entry and re-seeding creates a fresh one.
+    // Closed-group representatives live in feedEntries, open-group folded
+    // members only in g.members, and repeatRecent holds not-yet-grouped
+    // entries: clear all three shapes.
+    const ungroup = (e) => { if (e) { e.group = null; e.groupDeleted = false; } };
+    feedEntries.forEach(ungroup);
+    repeatGroups.forEach((g) => { ungroup(g.entry); (g.members || []).forEach(ungroup); });
+    repeatRecent.forEach((arr) => arr.forEach(ungroup));
     feedEntries = [];
     repeatGroups.clear(); repeatRecent.clear(); repeatByMsgId.clear(); // (1.2.1) no open groups survive a feed remount
     twitchSeenMsgIds.clear(); // (1.2.5)
@@ -6602,7 +6757,7 @@
   }
   document.addEventListener('visibilitychange', () => { if (!document.hidden && feedEl) { feedFlushQueued = false; feedFlush(); feedBlankGuard(); } });
   function stopMergedPanel() {
-    if (mergedStartedFor) { try { api.runtime.sendMessage({ type: 'kvxMergedTwitchStop' }); } catch (_) { /* extension reloaded */ } }
+    if (mergedStartedFor) { try { if (typeof KvxMerged !== 'undefined') KvxMerged.stop(); } catch (_) { /* extension reloaded */ } }
     mergedStartedFor = ''; mergedStartedTwitch = ''; mergedDiagnostics = null; mergedConn = { state: 'off', error: '', login: '' };
     twitchSeenUsers.clear(); twitchSeenMsgIds.clear(); diagReset();
     if (feedPill) feedPill.remove();
@@ -6640,7 +6795,6 @@
     setTimeout(() => { try { input.focus(); input.select(); } catch (_) { /* gone */ } }, 0);
   }
   // Called every second and on settings changes: (re)mounts the feed, follows channel changes, keeps the status line honest.
-  let mergedPingAt = 0;
   function mergedTick() {
     if (!S.chat.combinedTwitchChat || !mergedChannel()) { if (feedEl || mergedStartedFor) stopMergedPanel(); return; }
     const mounted = mountFeed();
@@ -6654,10 +6808,9 @@
       twitchSeenUsers.clear(); twitchSeenMsgIds.clear(); diagReset(); // new Twitch channel: first-seen fallback and diagnostics start over
       feedEntries.filter((e) => e.kind === 'twitch' || e.kind === 'twitch-sys' || e.kind === 'combo').forEach((e) => feedDrop(e));
       feedEntries = feedEntries.filter((e) => e.kind !== 'twitch' && e.kind !== 'twitch-sys' && e.kind !== 'combo');
-      try { api.runtime.sendMessage({ type: 'kvxMergedTwitchStart', channel: ch, twitch: ov }); }
-      catch (e) { mergedConn = { state: 'error', error: 'Extension messaging failed: ' + (e.message || e), login: '' }; }
+      try { if (typeof KvxMerged === 'undefined') throw new Error('Twitch module not loaded'); KvxMerged.start(ch, ov, mergedHooks); }
+      catch (e) { mergedConn = { state: 'error', error: 'Twitch module failed to start: ' + (e.message || e), login: '' }; }
     }
-    if (mergedStartedFor === ch && Date.now() - (mergedPingAt || 0) > 15000) { mergedPingAt = Date.now(); try { const pr = api.runtime.sendMessage({ type: 'kvxMergedTwitchPing', channel: ch, twitch: ov }); if (pr && pr.catch) pr.catch(() => {}); } catch (_) { /* extension reloaded */ } }
     setFeedStatus();
     if (feedDiagOpen) renderFeedDiag(); // panel refreshes live while open (mergedTick runs every second)
     if (modLogOpen) renderModLog(); // (1.2.3) same for the moderation modal: new entries appear while it is open
@@ -6674,6 +6827,29 @@
     if (msg.status === 'connected' && prev !== 'connected') mergedConnectedHideAt = Date.now() + 4000;
     setFeedStatus();
   }
+
+  /* Chrome MV3 (Option A): the Twitch module runs in this tab, so its messages
+     arrive as direct calls through these hooks instead of runtime messages
+     from the background. Same handlers as the old onMessage branches. */
+  const mergedHooks = {
+    onMessage: mergedAddMessage,
+    onEvent: mergedAddTwitchEvent,
+    onEmotes: (msg) => {
+      if (msg.channel === mergedChannel() && Array.isArray(msg.emotes)) {
+        twitchEmoteMap = new Map(msg.emotes.filter((e) => e && e.name && e.url).map((e) => [e.name, e]));
+        emoteLookupInvalidate(); // (1.2.2) new Twitch/7TV/BTTV/FFZ emotes: the cached emote-name lookup must be rebuilt
+        reunifyKickRows();
+      }
+    },
+    onDiagnostics: (msg) => {
+      if (msg.channel === mergedChannel()) {
+        mergedDiagnostics = msg.diagnostics || {};
+        if (mergedDiagnostics.login) mergedConn.login = mergedDiagnostics.login;
+        if (feedStatusEl) { const d = mergedDiagnostics; feedStatusEl.title = 'Channel ID: ' + (d.channelId || 'unavailable') + '; badges: ' + d.badgeGlobalSets + ' global / ' + d.badgeChannelSets + ' channel sets; 7TV: ' + d.sevenTvGlobalEmotes + ' global + ' + d.sevenTvChannelEmotes + ' channel + ' + d.sevenTvUserEmotes + ' user emotes; BTTV: ' + d.bttvGlobalEmotes + ' global + ' + d.bttvChannelEmotes + ' channel; FFZ: ' + d.ffzGlobalEmotes + ' global + ' + d.ffzChannelEmotes + ' channel; errors: ' + ([...(d.badgeErrors || []), ...(d.sevenTvErrors || []), ...(d.extraErrors || [])].join(' | ') || 'none'); }
+      }
+    },
+    onStatus: mergedHandleStatus
+  };
 
   async function init() {
     try {
@@ -6722,26 +6898,14 @@
 
     api.storage.onChanged.addListener((changes, area) => { if (area === 'local' && changes.kvxCustomSounds) renderSounds(); if (area === 'local' && changes.kvxSoundLast) renderLastSound(); });
 
-    api.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
-      if (msg && msg.type === 'kvxMergedTwitchMessage') { mergedAddMessage(msg); return undefined; }
-      if (msg && msg.type === 'kvxMergedTwitchEvent') { mergedAddTwitchEvent(msg); return undefined; }
-      if (msg && msg.type === 'kvxMergedTwitchEmotes') {
-        if (msg.channel === mergedChannel() && Array.isArray(msg.emotes)) {
-          twitchEmoteMap = new Map(msg.emotes.filter((e) => e && e.name && e.url).map((e) => [e.name, e]));
-          emoteLookupInvalidate(); // (1.2.2) new Twitch/7TV/BTTV/FFZ emotes: the cached emote-name lookup must be rebuilt
-          reunifyKickRows();
-        }
-        return undefined;
-      }
-      if (msg && msg.type === 'kvxMergedTwitchDiagnostics') { if (msg.channel === mergedChannel()) { mergedDiagnostics = msg.diagnostics || {}; if (mergedDiagnostics.login) mergedConn.login = mergedDiagnostics.login; if (feedStatusEl) { const d = mergedDiagnostics; feedStatusEl.title = 'Channel ID: ' + (d.channelId || 'unavailable') + '; badges: ' + d.badgeGlobalSets + ' global / ' + d.badgeChannelSets + ' channel sets; 7TV: ' + d.sevenTvGlobalEmotes + ' global + ' + d.sevenTvChannelEmotes + ' channel + ' + d.sevenTvUserEmotes + ' user emotes; BTTV: ' + d.bttvGlobalEmotes + ' global + ' + d.bttvChannelEmotes + ' channel; FFZ: ' + d.ffzGlobalEmotes + ' global + ' + d.ffzChannelEmotes + ' channel; errors: ' + ([...(d.badgeErrors || []), ...(d.sevenTvErrors || []), ...(d.extraErrors || [])].join(' | ') || 'none'); } } return undefined; }
-      if (msg && msg.type === 'kvxMergedTwitchStatus') { mergedHandleStatus(msg); return undefined; }
+    api.runtime.onMessage.addListener((msg) => {
       if (msg && msg.type === 'selfCheck') {
         if (S.diagnostics && S.diagnostics.advanced) guard('selfCheck', selfCheck)();
-        sendResponse({ ok: true }); return undefined;
+        return Promise.resolve({ ok: true });
       }
       if (msg && msg.type === 'captureStructure') {
         if (S.diagnostics && S.diagnostics.advanced) guard('captureStructure', captureStructure)(false);
-        sendResponse({ ok: true }); return undefined;
+        return Promise.resolve({ ok: true });
       }
       return undefined;
     });

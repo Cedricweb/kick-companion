@@ -18,7 +18,7 @@ const KVX_DEFAULTS = {
     subs: false,
     streamer: true,
     keywords: [],
-    sound: true, // mention sounds not muted
+    sound: false, // (1.2.7) mention sound off by default: no surprise audio for new users; turn on in Options or the K panel
     soundId: 'spark',
     soundVolume: 50,
     soundWhileActive: false,

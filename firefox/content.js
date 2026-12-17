@@ -1097,11 +1097,11 @@
     more.textContent = ui.allMentions ? 'Show latest 5' : 'Show all ' + mentions.length;
     mentions.slice(ui.allMentions ? 0 : -5).reverse().forEach((m) => {
       const row = document.createElement('div');
-      row.className = 'm ' + m.kind;
+      row.className = 'm ' + m.kind + ' ' + (m.platform || 'kick');
       const time = new Date(m.t).toTimeString().slice(0, 5);
       const who = document.createElement('b');
       who.textContent = m.user || '?';
-      row.append(time + ' ', who, ': ' + m.text);
+      row.append(time + ' ', who, (m.platform === 'twitch' ? ' (Twitch)' : '') + ': ' + m.text);
       row.addEventListener('click', () => {
         if (m.el && m.el.isConnected) {
           m.el.scrollIntoView({ block: 'center', behavior: 'smooth' });
@@ -1129,7 +1129,7 @@
   function persistMentions() {
     const cutoff = Date.now() - MENTION_TTL;
     const serial = mentions.filter((m) => m.t >= cutoff).slice(-MENTION_MAX)
-      .map(({ t, user, text, kind, channel }) => ({ t, user, text, kind, channel: channel || '' }));
+      .map(({ t, user, text, kind, channel, platform }) => ({ t, user, text, kind, channel: channel || '', platform: platform === 'twitch' ? 'twitch' : 'kick' }));
     mentionSaveChain = mentionSaveChain.then(() => api.storage.local.set({ [MENTION_STORAGE_KEY]: serial })).catch(() => {});
   }
 
@@ -1139,14 +1139,14 @@
       const cutoff = Date.now() - MENTION_TTL;
       const rows = Array.isArray(stored[MENTION_STORAGE_KEY]) ? stored[MENTION_STORAGE_KEY] : [];
       rows.filter((m) => m && Number.isFinite(m.t) && m.t >= cutoff && typeof m.text === 'string')
-        .slice(-MENTION_MAX).forEach((m) => mentions.push({ t: m.t, user: String(m.user || '?'), text: m.text.slice(0, 200), kind: m.kind === 'mention' ? 'mention' : 'keyword', channel: String(m.channel || ''), el: null }));
+        .slice(-MENTION_MAX).forEach((m) => mentions.push({ t: m.t, user: String(m.user || '?'), text: m.text.slice(0, 200), kind: m.kind === 'mention' ? 'mention' : 'keyword', channel: String(m.channel || ''), platform: m.platform === 'twitch' ? 'twitch' : 'kick', el: null }));
       if (ui) { renderMentions(); updateBadge(); }
       if (rows.length !== mentions.length) persistMentions();
     } catch (_) {}
   }
 
-  function addMention(el, user, text, kind) {
-    mentions.push({ t: Date.now(), user, text: text.slice(0, 200), kind, channel: location.pathname, el });
+  function addMention(el, user, text, kind, platform) {
+    mentions.push({ t: Date.now(), user, text: text.slice(0, 200), kind, channel: location.pathname, platform: platform === 'twitch' ? 'twitch' : 'kick', el });
     if (mentions.length > MENTION_MAX) mentions.shift();
     persistMentions();
     unread += 1;
@@ -2603,8 +2603,25 @@
   function onKeyDown(e) {
     if (!S.ui.hotkeys || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
     const t = e.composedPath()[0];
+    // Typing (including sliders, which are INPUTs, and selects, where a
+    // letter jumps to an option) always wins. Escape is never handled
+    // here, so panel Escape-to-close keeps working.
     if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
     const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+    // (1.2.7) no hotkeys while one of our panels/popups is open: S used to
+    // screenshot behind the K panel. Swallow the hotkey keys so Kick's own
+    // shortcuts do not fire behind the panel either.
+    const panelOpen = (ui && ui.open) || feedDiagOpen || modLogOpen || feedEditing ||
+      (searchUI && searchUI.host.isConnected && searchUI.host.style.display !== 'none') ||
+      (userUI && userUI.host.isConnected && userUI.host.style.display !== 'none');
+    if (panelOpen && k.length === 1 && 'sli/'.includes(k)) {
+      e.stopPropagation();
+      if (k === '/') e.preventDefault(); // no browser quick-find behind the panel
+      return;
+    }
+    // (1.2.7) a focused button/slider owns the keyboard: pressing S with a
+    // slider or button focused must not screenshot.
+    if (t && (t.tagName === 'BUTTON' || (t.getAttribute && t.getAttribute('role') === 'slider'))) return;
     if ('sli/'.includes(k) && k.length === 1) { bump('key:' + k); crumb('hotkey ' + k); }
     if (k === 's' && mainVideo()) screenshot();
     else if (k === 'l' && (feedPaused || mainVideo())) { if (feedPaused) feedResume(); if (mainVideo()) goLive(); } // (1.2.4) L also resumes a paused combined feed
@@ -3350,7 +3367,24 @@
     // rows appearing now are new, not the initial backlog — livePassSeen
     // distinguishes the baseline pass from later ones.
     if ((knownCounts.size || livePassSeen) && Date.now() >= countQuietUntil) {
-      if (!atBottom) bump('live:paused');
+      if (!atBottom) {
+        bump('live:paused');
+        // (1.2.7) scrolled up reading history: rows Kick loads above are old
+        // messages and must stay non-fresh (no false mention alerts, no
+        // history rows mirrored as live), but a genuinely new message
+        // appended below still has to reach mention detection. New
+        // messages are the ones past every data-index seen before this
+        // pass (maxIdx is only advanced at the end of the pass), so queue
+        // fresh occurrences for those only, capped by the fingerprint
+        // increase. knownCounts is updated below either way, so scrolling
+        // back down cannot count the same message a second time.
+        const newByFp = new Map();
+        order.forEach((o) => { if (o.idx > maxIdx) newByFp.set(o.fp, (newByFp.get(o.fp) || 0) + 1); });
+        counts.forEach((n, fp) => {
+          const d = Math.min(n - (knownCounts.get(fp) || 0), newByFp.get(fp) || 0);
+          if (d > 0) freshQueue.set(fp, d);
+        });
+      }
       else {
         let total = 0;
         const found = [];
@@ -3829,6 +3863,7 @@
   const twitchSeenMsgIds = new Set(); // (1.2.5) every Twitch chat message id the feed has accepted: survives repeat-group folding and trimming, so a redelivered message is never added twice
   let sumEl = null, sumTextEl = null, sumMetaEl = null, sumDetailEl = null, sumHidden = false, sumDetailOpen = false; // (1.12.29) pinned chat summary bar; sumHidden was dropped by the 1.12.37 edit and broke every feed mount in Firefox strict mode (fixed 1.12.38)
   let sumLastAt = 0, sumBusy = false, sumLastLines = []; // last summary time; a summary is already being written
+  let sumRunGen = 0; // (1.2.7) bumped on feed unmount: a summary run from before the unmount (previous channel) must discard its result instead of rendering/saving it on the new channel
   let sumPrevExtract = null; // (1.2.2) the previous window's extraction, in memory only: the AI is told how the mood changed since the last summary. Never stored — the saved-summary rule (last summary per channel only) stands.
   let sumRateBaseline = 0, sumLastSpikeAt = 0; // (1.2.0) rolling chat-speed baseline for spike detection
   let feedPending = [], feedIO = null, feedTwitchIds = new Map();   // rows waiting to be attached in the next frame; observer that pauses animated emotes outside the view
@@ -4984,7 +5019,9 @@
   async function summaryLoadSaved() {
     try {
       const ch = mergedChannel(); if (!ch) return;
+      const gen = sumRunGen; // (1.2.7) capture mount + channel: a load that lands after a channel switch must not paint the old channel's recap on the new bar
       const o = await api.storage.local.get('kvxSummaryLast');
+      if (gen !== sumRunGen || mergedChannel() !== ch) return;
       const saved = (o.kvxSummaryLast || {})[ch];
       if (saved && saved.text) {
         sumLastAt = saved.at || 0;
@@ -4993,10 +5030,15 @@
       }
     } catch (_) { /* no saved summary */ }
   }
-  async function summarySave(text, kind, extra) {
+  async function summarySave(text, kind, extra, channel) {
     try {
-      const ch = mergedChannel(); if (!ch) return;
+      // (1.2.7) save under the channel the run started on, and only while
+      // it is still the current channel — never under the new channel
+      // after a switch mid-run.
+      const ch = channel || mergedChannel(); if (!ch) return;
+      if (mergedChannel() !== ch) return;
       const o = await api.storage.local.get('kvxSummaryLast');
+      if (mergedChannel() !== ch) return;
       const all = o.kvxSummaryLast || {};
       // (1.2.2) the saved recap keeps the top emote and the repeated
       // question too, so the offline bar still shows the image and the bold
@@ -5038,9 +5080,17 @@
       return;
     }
     sumBusy = true;
+    // (1.2.7) capture the channel and mount generation up front: if the
+    // user switches channel while this run is awaiting, the result is
+    // discarded silently — never rendered on, or saved under, the new
+    // channel — and it must not clear sumBusy under a newer run.
+    const ch = mergedChannel();
+    const gen = sumRunGen;
+    const stale = () => gen !== sumRunGen || mergedChannel() !== ch;
     sumLastLines = lines.slice(); // (1.12.37) kept for the expandable detail view
     const raw = summaryRawWindow();
     const ctx = await summaryChannelContext(); // (1.2.0) stream context for the AI; never printed in the summary
+    if (stale()) { if (gen === sumRunGen) sumBusy = false; return; }
     const ex = summaryExtract(lines, raw, ctx);
     if (sumMetaEl) sumMetaEl.textContent = 'Updating…';
     const key = String((S.summary && S.summary.geminiKey) || '').trim();
@@ -5053,18 +5103,30 @@
       sumLastAt = Date.now();
       sumPrevExtract = ex;
       summaryRender(local.text, 'local', sumLastAt, 'This is the basic local summary. It\'s much simpler than the AI one — a free Gemini key unlocks the full version.', renderExtra);
-      summarySave(local.text, 'local', saveExtra);
+      summarySave(local.text, 'local', saveExtra, ch);
     } else {
       // (1.2.2) the sample is anonymised first: usernames never leave the
       // tab. The background gets the counted facts plus the sample.
+      // (1.2.7) the extraction's quoted example/question are chat text too
+      // and were sent verbatim: strip sender names from them (and drop
+      // any topic that is just a sender's name) before anything is sent.
+      // The local render/save above keeps the original quotes.
       const sample = summaryStripUsernames(lines, raw.users);
+      const stripOne = (s) => summaryStripUsernames([s || ''], raw.users)[0] || '';
+      const senderNames = new Set(raw.users.map((u) => String(u || '').toLowerCase()));
+      const exAi = Object.assign({}, ex, {
+        example: stripOne(ex.example),
+        question: ex.question ? Object.assign({}, ex.question, { text: stripOne(ex.question.text) }) : null,
+        topics: (ex.topics || []).filter((t) => !senderNames.has(String(t.word || '').toLowerCase()))
+      });
       let res = null;
-      try { res = await api.runtime.sendMessage({ type: 'kvxChatSummary', channel: mergedChannel(), extraction: ex, sample, model: String((S.summary && S.summary.model) || 'fast'), context: ctx }); } catch (_) { res = null; }
+      try { res = await api.runtime.sendMessage({ type: 'kvxChatSummary', channel: ch, extraction: exAi, sample, model: String((S.summary && S.summary.model) || 'fast'), context: ctx }); } catch (_) { res = null; }
+      if (stale()) { if (gen === sumRunGen) sumBusy = false; return; }
       if (res && res.ok && res.text) {
         sumLastAt = Date.now();
         sumPrevExtract = ex;
         summaryRender(res.text, 'ai', sumLastAt, '', renderExtra);
-        summarySave(res.text, 'ai', saveExtra);
+        summarySave(res.text, 'ai', saveExtra, ch);
       } else if (res && res.error === 'bad-key') {
         // the key they entered does not work: say so plainly. No local
         // summary here, and the error is never saved over a good one.
@@ -5080,7 +5142,7 @@
       }
     }
     if (sumDetailOpen) summaryDetailRender(); // keep the expanded view in step with the new summary
-    sumBusy = false;
+    if (gen === sumRunGen) sumBusy = false; // (1.2.7) a stale run must not clear the flag under a newer run
   }
   function summaryTick() {
     if (!S.summary || !S.summary.enabled || !feedEl) return;
@@ -6078,7 +6140,10 @@
     const kw = hit(rules.keywords, text);
     const mentionName = myNameNow();
     const plainNameMention = mentionName ? new RegExp('(^|[^a-z0-9_])' + escapeRe(mentionName) + '(?=$|[^a-z0-9_])', 'i').test(text) : false;
-    const replyToMe = false; // Twitch messages currently provide no reply-preview DOM in this panel.
+    // (1.2.7) the background forwards Twitch's reply-parent login: a reply
+    // to you is a personal mention even when the text never repeats your name.
+    const replyParent = typeof m.replyParentUser === 'string' ? m.replyParentUser.replace(/^@/, '').toLowerCase() : '';
+    const replyToMe = !!(mentionName && replyParent && replyParent === mentionName.replace(/^@/, '').toLowerCase());
     const men = !!(h.mentions && mentionName && !own && (plainNameMention || replyToMe));
     // Mention/keyword sound is handled on fresh Twitch PRIVMSG arrivals,
     // not in twitchApplyFlags(), which also runs during settings re-filtering.
@@ -6103,6 +6168,7 @@
       if (men) out.hl.push('mention');
     }
     out.sound = sound;
+    out.men = men; out.kw = kw; // (1.2.7) mergedAddMessage records these in mention history, like Kick rows
     return out;
   }
   function twitchApplyFlags(entry) {
@@ -6119,6 +6185,7 @@
     // messages for mention sounds while the Twitch IRC connection is active.
     if (!feedEl) {
       const flags = twitchFlags(m);
+      if (flags.sound) addMention(null, m.user || '?', m.text || '', flags.men ? 'mention' : 'keyword', 'twitch'); // (1.2.7) history + unread badge, not just the sound
       if (flags.sound && Date.now() > quietUntil) {
         send({ type: 'kvxMentionSound', active: document.visibilityState === 'visible' && document.hasFocus() });
       }
@@ -6160,8 +6227,12 @@
     twitchApplyFlags(entry);
     // Match Kick's sound behavior: only fresh, visible messages from other
     // users trigger it; muted/filtered rows and our own messages stay silent.
-    if (!entry.node.classList.contains('kvx-hidden') && twitchHighlightFlags.sound && Date.now() > quietUntil) {
-      mentionSound(entry.node);
+    // (1.2.7) the same hits also enter mention history + the unread badge,
+    // like Kick mentions; history is not gated on the quiet window, the
+    // sound is — exactly as on the Kick path.
+    if (!entry.node.classList.contains('kvx-hidden') && twitchHighlightFlags.sound) {
+      addMention(entry.node, m.user || '?', m.text || '', twitchHighlightFlags.men ? 'mention' : 'keyword', 'twitch');
+      if (Date.now() > quietUntil) mentionSound(entry.node);
     }
     trMarkBody(entry);
     // Combo tracking sees every real message. Filter-hidden rows never feed combos.
@@ -6533,6 +6604,21 @@
     feedDiagEl = feedDiagBtn = feedRetryBtn = null; feedDiagOpen = false;
     modLogEl = feedModBtn = null; modLogOpen = false; modLog = []; // (1.2.3) the log is per feed mount (a new channel starts a fresh log)
     sumEl = sumTextEl = sumMetaEl = sumDetailEl = null; sumHidden = false; sumDetailOpen = false; sumLastAt = 0; sumBusy = false; sumLastLines = [];
+    sumRunGen += 1; // (1.2.7) any summary still in flight belongs to the old mount/channel: its result is discarded when it lands
+    // (1.2.7) clear per-entry group state before dropping the groups: the
+    // stale-entry guard in mirrorKick exempts grouped entries (folded
+    // members are deliberately not in feedEntries), so a grouped entry
+    // that kept its .group across the unmount refreshed its detached node
+    // on remount and never re-entered the feed — grouped Kick rows
+    // vanished after toggling combined chat. With .group cleared, the
+    // guard drops the stale entry and re-seeding creates a fresh one.
+    // Closed-group representatives live in feedEntries, open-group folded
+    // members only in g.members, and repeatRecent holds not-yet-grouped
+    // entries: clear all three shapes.
+    const ungroup = (e) => { if (e) { e.group = null; e.groupDeleted = false; } };
+    feedEntries.forEach(ungroup);
+    repeatGroups.forEach((g) => { ungroup(g.entry); (g.members || []).forEach(ungroup); });
+    repeatRecent.forEach((arr) => arr.forEach(ungroup));
     feedEntries = [];
     repeatGroups.clear(); repeatRecent.clear(); repeatByMsgId.clear(); // (1.2.1) no open groups survive a feed remount
     twitchSeenMsgIds.clear(); // (1.2.5)
